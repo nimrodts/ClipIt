@@ -27,6 +27,12 @@ fun projectedDistance(velocity: Float, decelerationRate: Float = DecelerationNor
 fun rubberband(overshoot: Float, dimension: Float, constant: Float = 0.55f): Float =
         (overshoot * dimension * constant) / (dimension + constant * abs(overshoot))
 
+/** Inverse of [rubberband]: the overshoot that produces [displacement]. */
+fun rubberbandInverse(displacement: Float, dimension: Float, constant: Float = 0.55f): Float {
+    val y = abs(displacement).coerceAtMost(dimension * 0.999f)
+    return sign(displacement) * (y * dimension) / (constant * (dimension - y))
+}
+
 /**
  * A swipe commits when its projected resting point passes [threshold] on the same side it was
  * dragged to, so a short fast flick commits and a flick back toward the start cancels.

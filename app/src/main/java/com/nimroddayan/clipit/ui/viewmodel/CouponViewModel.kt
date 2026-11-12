@@ -29,7 +29,11 @@ class CouponViewModel(
         private val couponAiRetrier: CouponAiRetrier,
 ) : ViewModel() {
 
-    val sortOption: StateFlow<SortOption> =
+    /**
+     * Null until the saved choice has been read. Starting from a default instead made the list
+     * sort one way and then visibly re-sort once the real preference arrived.
+     */
+    val sortOption: StateFlow<SortOption?> =
             userPreferencesRepository
                     .sortOption
                     .map { optionName ->
@@ -43,7 +47,7 @@ class CouponViewModel(
                     .stateIn(
                             viewModelScope,
                             SharingStarted.WhileSubscribed(5000),
-                            SortOption.DateAddedDesc
+                            null
                     )
 
     fun saveSortOption(option: SortOption) {

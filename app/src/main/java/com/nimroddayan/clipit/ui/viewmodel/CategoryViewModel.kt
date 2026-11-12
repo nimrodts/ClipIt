@@ -17,6 +17,10 @@ class CategoryViewModel(private val db: AppDatabase) : ViewModel() {
     val allCategories: StateFlow<List<Category>> = categoryDao.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Like [allCategories], but null until the database has answered: "loading" vs "none". */
+    val loadedCategories: StateFlow<List<Category>?> = categoryDao.getAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     fun insert(category: Category) = viewModelScope.launch {
         categoryDao.insert(category)
     }

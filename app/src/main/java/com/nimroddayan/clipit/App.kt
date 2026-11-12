@@ -314,7 +314,9 @@ fun MainScaffold(
                         factory = DashboardViewModelFactory(app.database, userPreferencesRepository)
                 )
 
-        val coupons by couponViewModel.allCoupons.collectAsState(initial = emptyList())
+        // Null until the database has answered, so Home can tell "loading" from "no coupons".
+        val loadedCoupons: List<Coupon>? by couponViewModel.allCoupons.collectAsState(initial = null)
+        val coupons = loadedCoupons.orEmpty()
         var showAddCouponDialog by remember { mutableStateOf(false) }
         var sheetOpen by remember { mutableStateOf(false) }
 
@@ -332,6 +334,7 @@ fun MainScaffold(
                                         Screen.Home ->
                                                 HomeScreen(
                                                         coupons = coupons,
+                                                        couponsLoaded = loadedCoupons != null,
                                                         categoriesViewModel = categoryViewModel,
                                                         couponViewModel = couponViewModel,
                                                         onAddCoupon = { showAddCouponDialog = true },
