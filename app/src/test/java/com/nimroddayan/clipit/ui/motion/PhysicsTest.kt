@@ -61,6 +61,14 @@ class PhysicsTest {
     }
 
     @Test
+    fun `rubberband inverse undoes rubberband`() {
+        for (drag in listOf(-230f, 0f, 5f, 60f, 900f)) {
+            val y = rubberband(drag, 120f, 0.3f)
+            assertEquals(drag, rubberbandInverse(y, 120f, 0.3f), 0.05f)
+        }
+    }
+
+    @Test
     fun `swipe commits when the projected position passes the threshold`() {
         // Released at 60px, below a 100px threshold, but flicked at 600px/s
         assertTrue(shouldCommitSwipe(offset = 60f, velocity = 600f, threshold = 100f))

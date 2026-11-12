@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,13 +61,16 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.ui.motion.Motion
 import com.nimroddayan.clipit.ui.motion.rubberband
+import com.nimroddayan.clipit.ui.motion.rubberbandInverse
 import com.nimroddayan.clipit.ui.motion.shouldCommitSwipe
+import com.nimroddayan.clipit.ui.motion.springStiffness
 import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.ui.theme.tabular
 import com.nimroddayan.clipit.util.ExpiryLabel
@@ -74,16 +79,41 @@ import com.nimroddayan.clipit.util.expiryLabel
 import com.nimroddayan.clipit.util.formatMoney
 import com.nimroddayan.clipit.util.formatMoneyShort
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val CouponCardShape = RoundedCornerShape(18.dp)
 
-/** Fraction of the card width a swipe must (be projected to) travel to commit. */
-private const val CommitFraction = 0.32f
-/** Past this fraction of the width the card resists instead of following 1:1. */
-private const val ResistFraction = 0.55f
+/**
+ * Fraction of the card width the *finger* must (be projected to) travel to commit. The card
+ * itself stays near home, so the decision follows the finger, not the card.
+ */
+private const val CommitFraction = 0.4f
+/** The card can never travel further than this fraction of its width while held. */
+private const val MaxTravelFraction = 0.36f
+/**
+ * How much the card yields to the finger, from the first pixel: it moves at most this fraction
+ * of the drag and less the further it goes. Lower = heavier.
+ */
+private const val Yield = 0.46f
+/** How far the card gives way ("falls") once the finger crosses the commit point. */
+private val GravityPull = 28.dp
+/** Padding between the card edge and the revealed action label. */
+private val ActionInset = 22.dp
+/** Breathing room past the label once the card has given way. */
+private val RevealMargin = 16.dp
+/** Used for the label's width until it has been measured. */
+private val FallbackActionWidth = 100.dp
+/** Once committed, the finger must come back this far before it un-commits. */
+private val ArmHysteresis = 24.dp
+/** The card has mass: it chases the finger through this spring rather than sticking to it. */
+private val FollowSpring = spring<Float>(dampingRatio = 0.82f, stiffness = springStiffness(0.13f))
+/** The pull past the commit point lands with a little bounce. */
+private val GravitySpring = spring<Float>(dampingRatio = 0.6f, stiffness = springStiffness(0.22f))
+/** How long after crossing the commit point the bouncier gravity spring stays in charge. */
+private const val GravityMillis = 220L
 private const val LongPressMillis = 450L
 private const val HoldHintMillis = 120L
 
@@ -217,9 +247,19 @@ private enum class GestureMode { Pending, Swipe, Scroll, LongPress }
  * A coupon card that is tapped to open, long-pressed to show its code, and swiped:
  * right to use (or redeem a single-use coupon), left to archive.
  *
- * The card follows the finger 1:1 after a touch-slop of hysteresis, resists past [ResistFraction]
- * of its width, and on release decides by projected position rather than where it was let go.
+ * After a touch-slop of hysteresis the card chases the finger through a spring (so it has weight),
+ * against heavy resistance the whole way: it yields only a fraction of the drag and stays near
+ * home. When the finger crosses the commit point the card gives way by [GravityPull] and holds
+ * there until the finger comes back past a hysteresis band. On release it decides by the
+ * finger's projected position rather than where it was let go.
  * It can be caught mid-flight.
+ *
+ * A committed use swipe holds the card aside, with the action uncovered, and reports that offset
+ * through [onSwipeUse]. While [holdAside] is true (its sheet is open) the card stays there; the
+ * moment it turns false the card springs home from wherever it is. That is driven by state, not by
+ * a timer or by the card being rebuilt, so it can't be missed. If the card was disposed while the
+ * sheet was open, [heldOffset] lets the rebuilt card start where it was held; [onReturnedHome]
+ * says that offset has been taken back.
  *
  * @param cardModifier applied to the moving card surface (e.g. a shared-element modifier).
  */
@@ -230,17 +270,31 @@ fun SwipeableCouponCard(
         currencySymbol: String,
         onClick: () -> Unit,
         onLongPress: () -> Unit,
-        onSwipeUse: () -> Unit,
+        onSwipeUse: (heldAt: Float) -> Unit,
         onSwipeRedeem: () -> Unit,
         onSwipeArchive: () -> Unit,
         modifier: Modifier = Modifier,
         cardModifier: Modifier = Modifier,
+        holdAside: Boolean = false,
+        heldOffset: Float = 0f,
+        onReturnedHome: () -> Unit = {},
 ) {
     val ext = MaterialTheme.extendedColors
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val offset = remember { Animatable(0f) }
+    val offset = remember { Animatable(heldOffset) }
+    // A finger is on the card: it owns the offset, so nothing else may move it.
+    var touching by remember { mutableStateOf(false) }
+    val currentOnReturnedHome by rememberUpdatedState(onReturnedHome)
+    LaunchedEffect(holdAside) {
+        if (!holdAside && offset.value != 0f && !touching) {
+            // The held offset is consumed now; a later rebuild must not start aside again.
+            currentOnReturnedHome()
+            // From the live value, critically damped: no momentum carried this, so no bounce.
+            offset.animateTo(0f, Motion.standard(0.35f))
+        }
+    }
     var widthPx by remember { mutableFloatStateOf(1f) }
     var pressed by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
@@ -271,23 +325,64 @@ fun SwipeableCouponCard(
                     label = "armedIcon"
             )
 
+    // How far the finger has dragged, in its own space; the card shows a resisted fraction of it.
+    var fingerDrag by remember { mutableFloatStateOf(0f) }
+    // Width of the revealed label + icon behind the card, measured once the swipe shows it.
+    var actionWidthPx by remember { mutableFloatStateOf(0f) }
+
+    /** How far the card must travel for the action's label and icon to be fully uncovered. */
+    fun revealPx(): Float =
+            with(density) {
+                (if (actionWidthPx > 0f) actionWidthPx else FallbackActionWidth.toPx()) +
+                        ActionInset.toPx() + RevealMargin.toPx()
+            }
+
     fun settle(velocity: Float) {
-        val x = offset.value
+        val x = fingerDrag
+        fingerDrag = 0f
         armed = false
         if (shouldCommitSwipe(x, velocity, widthPx * CommitFraction)) {
             haptics.confirm()
             val c = currentCoupon
-            if (x < 0 || c.isOneTime) {
+            if (x > 0 && !c.isOneTime) {
+                // Use: hold with the action uncovered, open the sheet once the card is there.
+                val held = revealPx()
+                val closeEnoughPx = with(density) { 2.dp.toPx() }
                 scope.launch {
-                    offset.animateTo(sign(x) * widthPx * 1.15f, Motion.standard(0.3f), velocity)
-                    if (x < 0) currentOnArchive() else currentOnRedeem()
+                    // Open the sheet the moment the card is visibly in place. Waiting for the spring
+                    // to fully settle means sitting through its invisible sub-pixel tail, which
+                    // reads as a pause. Usually the card is already there when the finger lifts.
+                    var opened = false
+                    fun open() {
+                        if (!opened) {
+                            opened = true
+                            currentOnUse(held)
+                        }
+                    }
+                    if (abs(offset.value - held) < closeEnoughPx) open()
+                    offset.animateTo(held, Motion.standard(0.25f), offset.velocity) {
+                        if (abs(value - held) < closeEnoughPx) open()
+                    }
+                    open()
                 }
-            } else {
-                scope.launch { offset.animateTo(0f, Motion.momentum(), velocity) }
-                currentOnUse()
+                return
+            }
+            val action = if (x < 0) currentOnArchive else currentOnRedeem
+            // Fly off in the swipe direction, and act only once the card has fully left the
+            // screen, so nothing cuts the motion short. The spring's tail past the edge is
+            // invisible, so there's no need to wait for it to settle.
+            scope.launch {
+                var acted = false
+                offset.animateTo(sign(x) * widthPx * 1.15f, Motion.standard(0.3f), velocity) {
+                    if (!acted && abs(value) >= widthPx) {
+                        acted = true
+                        action()
+                    }
+                }
+                if (!acted) action()
             }
         } else {
-            scope.launch { offset.animateTo(0f, Motion.momentum(), velocity) }
+            scope.launch { offset.animateTo(0f, Motion.momentum(), offset.velocity) }
         }
     }
 
@@ -304,11 +399,15 @@ fun SwipeableCouponCard(
                                     .graphicsLayer { alpha = (abs(offset.value) / revealPx).coerceIn(0f, 1f) }
                                     .clip(CouponCardShape)
                                     .background(if (toRight) MaterialTheme.colorScheme.primary else ext.archive)
-                                    .padding(horizontal = 22.dp),
+                                    .padding(horizontal = ActionInset),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (toRight) Arrangement.Start else Arrangement.End
             ) {
                 val tint = if (toRight) MaterialTheme.colorScheme.onPrimary else Color.White
+                Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.onSizeChanged { actionWidthPx = it.width.toFloat() }
+                ) {
                 if (toRight) {
                     Icon(
                             if (coupon.isOneTime) Icons.Outlined.CheckCircle else Icons.Outlined.ShoppingCart,
@@ -328,6 +427,7 @@ fun SwipeableCouponCard(
                             modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                     )
                 }
+                }
             }
         }
 
@@ -339,10 +439,17 @@ fun SwipeableCouponCard(
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                touching = true
+                                var mode = GestureMode.Pending
+                                var settled = false
+                                try {
                                 val tracker = VelocityTracker()
                                 tracker.addPosition(down.uptimeMillis, down.position)
                                 val startOffset = offset.value
-                                var mode = GestureMode.Pending
+                                val maxTravelPx = widthPx * MaxTravelFraction
+                                val commitPx = widthPx * CommitFraction
+                                val pullPx = GravityPull.toPx()
+                                val armHysteresisPx = ArmHysteresis.toPx()
                                 if (abs(startOffset) > 1f || offset.isRunning) {
                                     // Caught mid-flight: keep tracking from where it is.
                                     mode = GestureMode.Swipe
@@ -350,7 +457,28 @@ fun SwipeableCouponCard(
                                 } else {
                                     pressed = true
                                 }
-                                armed = abs(startOffset) > widthPx * CommitFraction
+                                // Where the card heads for a given finger drag.
+                                fun goalFor(drag: Float, isArmed: Boolean): Float {
+                                    val resisted = rubberband(drag, maxTravelPx, Yield)
+                                    // Committed: give way by the pull, and at least far enough
+                                    // that the action's label and icon are fully uncovered.
+                                    return if (isArmed) sign(drag) * maxOf(abs(resisted) + pullPx, revealPx())
+                                    else resisted
+                                }
+                                // Caught mid-flight, pick up the finger drag that explains where
+                                // the card is. The held spot and a card flying off lie past what
+                                // the resistance curve can reach, where its inverse saturates and
+                                // the card would ignore the finger, so invert a clamped value and
+                                // carry the rest as a fixed bias: the card continues from exactly
+                                // where it was caught and still answers every pixel of drag.
+                                val startDrag =
+                                        rubberbandInverse(
+                                                startOffset.coerceIn(-maxTravelPx / 2, maxTravelPx / 2),
+                                                maxTravelPx,
+                                                Yield
+                                        )
+                                armed = abs(startDrag) > commitPx
+                                val catchBias = startOffset - goalFor(startDrag, armed)
                                 val holdJob =
                                         scope.launch {
                                             delay(HoldHintMillis)
@@ -358,6 +486,8 @@ fun SwipeableCouponCard(
                                         }
                                 val deadline = down.uptimeMillis + LongPressMillis
                                 var hysteresis = 0f
+                                var gravityUntil = 0L
+                                fingerDrag = startDrag
                                 var tapped = false
                                 var releaseVelocity = 0f
 
@@ -414,17 +544,26 @@ fun SwipeableCouponCard(
                                     }
                                     if (mode == GestureMode.Swipe) {
                                         change.consume()
-                                        val raw = startOffset + total.x - hysteresis
-                                        val limit = widthPx * ResistFraction
-                                        val next =
-                                                if (abs(raw) > limit)
-                                                        sign(raw) * (limit + rubberband(abs(raw) - limit, widthPx))
-                                                else raw
-                                        scope.launch { offset.snapTo(next) }
-                                        val nowArmed = abs(next) > widthPx * CommitFraction
+                                        val drag = startDrag + total.x - hysteresis
+                                        fingerDrag = drag
+                                        // Arm when the finger reaches the commit point; disarm only
+                                        // once it comes back a bit, so it doesn't flutter at the edge.
+                                        val nowArmed =
+                                                if (armed) abs(drag) > commitPx - armHysteresisPx
+                                                else abs(drag) > commitPx
                                         if (nowArmed != armed) {
                                             armed = nowArmed
                                             haptics.tick()
+                                            gravityUntil = change.uptimeMillis + GravityMillis
+                                        }
+                                        val spec =
+                                                if (change.uptimeMillis < gravityUntil) GravitySpring
+                                                else FollowSpring
+                                        val goal = goalFor(drag, armed) + catchBias
+                                        // Animatable keeps velocity across retargets, so the card
+                                        // carries momentum as it chases the finger.
+                                        scope.launch {
+                                            offset.animateTo(goal, spec)
                                         }
                                     }
                                 }
@@ -432,14 +571,31 @@ fun SwipeableCouponCard(
                                 holdJob.cancel()
                                 pressed = false
                                 holding = false
+                                touching = false
+                                settled = true
                                 when {
                                     tapped -> currentOnClick()
                                     mode == GestureMode.Swipe -> settle(releaseVelocity)
                                 }
+                                } finally {
+                                    // The gesture was cut off (the system took the touch, or the
+                                    // card left composition mid-swipe). Never leave the card
+                                    // stranded where the finger last had it.
+                                    if (!settled) {
+                                        touching = false
+                                        pressed = false
+                                        holding = false
+                                        if (mode == GestureMode.Swipe) settle(0f)
+                                    }
+                                }
                             }
                         }
+                        // A placement offset rather than a draw-only translation, so the sheet's
+                        // shared-element morph sees where the card really is: it grows out of the
+                        // card's current spot and returns to it. Read in the placement lambda, so a
+                        // swipe re-places the card without recomposing or remeasuring it.
+                        .offset { IntOffset(offset.value.roundToInt(), 0) }
                         .graphicsLayer {
-                            translationX = offset.value
                             scaleX = scale
                             scaleY = scale
                         }
@@ -461,7 +617,7 @@ fun SwipeableCouponCard(
                                             CustomAccessibilityAction(
                                                     if (coupon.isOneTime) "Redeem" else "Use"
                                             ) {
-                                                if (currentCoupon.isOneTime) currentOnRedeem() else currentOnUse()
+                                                if (currentCoupon.isOneTime) currentOnRedeem() else currentOnUse(0f)
                                                 true
                                             },
                                             CustomAccessibilityAction("Archive") {

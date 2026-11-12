@@ -6,9 +6,15 @@ import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -34,8 +40,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +86,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +138,7 @@ import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
 import com.nimroddayan.clipit.util.formatMoney
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -150,6 +160,61 @@ private fun SortOption.caption(): String =
             SortOption.NameDesc -> "Z to A"
         }
 
+/** How long after the list first appears new rows still rise in (the stagger plus its spring). */
+private const val FirstShowWindowMillis = 600L
+/** Per-row delay of the first-show stagger, capped so a long list doesn't keep the user waiting. */
+private const val StaggerStepMillis = 40L
+private const val StaggerMaxSteps = 8
+/** How far a row rises as it fades in on first show. */
+private val EntranceRise = 12.dp
+/** Loading shorter than this shows no skeleton at all. */
+private const val SkeletonDelayMillis = 150L
+private const val SkeletonRows = 4
+private val SkeletonCardHeight = 92.dp
+
+/**
+ * First-show entrance: the row fades in while rising [EntranceRise], critically damped, after a
+ * stagger by its top-to-bottom [order]. Decided once, when the row is first composed: a row
+ * composed after the first show (scrolled into view, added later) just appears.
+ */
+@Composable
+private fun Modifier.entrance(firstShow: Boolean, order: Int): Modifier {
+    val play = remember { firstShow }
+    if (!play) return this
+    val progress = remember { Animatable(0f) }
+    val risePx = with(LocalDensity.current) { EntranceRise.toPx() }
+    LaunchedEffect(Unit) {
+        delay(order.coerceIn(0, StaggerMaxSteps) * StaggerStepMillis)
+        progress.animateTo(1f, Motion.standard(0.4f))
+    }
+    // Read in the draw layer, so the entrance doesn't recompose the row every frame.
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * risePx
+    }
+}
+
+/** A coupon-card-shaped block that breathes while the list loads. */
+@Composable
+private fun CouponCardSkeleton(modifier: Modifier = Modifier) {
+    val pulse by
+            rememberInfiniteTransition(label = "skeleton")
+                    .animateFloat(
+                            initialValue = 1f,
+                            targetValue = 0.55f,
+                            animationSpec =
+                                    infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                            label = "skeletonPulse"
+                    )
+    Box(
+            modifier.fillMaxWidth()
+                    .height(SkeletonCardHeight)
+                    .graphicsLayer { alpha = pulse }
+                    .clip(CouponCardShape)
+                    .background(MaterialTheme.extendedColors.card)
+    )
+}
+
 private fun List<Coupon>.sortedBy(option: SortOption): List<Coupon> =
         sortedWith(
                 when (option) {
@@ -167,16 +232,53 @@ private fun List<Coupon>.sortedBy(option: SortOption): List<Coupon> =
 fun HomeScreen(
         coupons: List<Coupon>,
         categoriesViewModel: CategoryViewModel,
+        couponsLoaded: Boolean = true,
         couponViewModel: CouponViewModel,
         onAddCoupon: () -> Unit,
         onNavigateToHistory: (Long) -> Unit,
         bottomPadding: Dp = 0.dp,
         onSheetOpenChange: (Boolean) -> Unit = {},
 ) {
-    val categories by categoriesViewModel.allCategories.collectAsState(initial = emptyList())
-    val sortOption by couponViewModel.sortOption.collectAsState()
+    // Each source is null until it has loaded, so the list can wait for all of them.
+    val loadedCategories by categoriesViewModel.loadedCategories.collectAsState()
+    val loadedSort by couponViewModel.sortOption.collectAsState()
+    val loadedPending: List<Coupon>? by couponViewModel.pendingCoupons.collectAsState(initial = null)
+    val categories = loadedCategories.orEmpty()
+    val sortOption = loadedSort ?: SortOption.DateAddedDesc
+    val pendingCoupons = loadedPending.orEmpty()
     val currencySymbol by couponViewModel.currencySymbol.collectAsState()
-    val pendingCoupons by couponViewModel.pendingCoupons.collectAsState(initial = emptyList())
+
+    // The list is shown once, complete and in its final order. Each source used to arrive on its
+    // own frame (coupons, then categories pushing them down, then the saved sort re-sorting them)
+    // and every step animated, so opening the app looked like the cards shuffling into place.
+    val ready = couponsLoaded && loadedCategories != null && loadedSort != null && loadedPending != null
+    // Item animations explain *changes* (archive, undo, re-sort), so they switch on only after the
+    // first complete layout has landed.
+    var animateItems by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) {
+        if (ready) {
+            withFrameNanos {}
+            withFrameNanos {}
+            animateItems = true
+        }
+    }
+    fun LazyItemScope.itemMotion(): Modifier = if (animateItems) Modifier.animateItem() else Modifier
+
+    // Rows composed during this window rise in, staggered; rows composed later (scrolled into view,
+    // added, restored by undo) just appear, so only the first look at the list is choreographed.
+    var firstShow by remember { mutableStateOf(true) }
+    LaunchedEffect(ready) {
+        if (ready) {
+            delay(FirstShowWindowMillis)
+            firstShow = false
+        }
+    }
+    // Skeleton only if loading is slow enough to notice; a fast local load would just flicker.
+    var showSkeleton by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SkeletonDelayMillis)
+        showSkeleton = true
+    }
     val aiRetryingIds by couponViewModel.aiRetryingIds.collectAsState()
 
     val ext = MaterialTheme.extendedColors
@@ -255,6 +357,10 @@ fun HomeScreen(
     // whole screen on every frame of the sheet's open, close and drag.
     fun depth() = openProgress.value * (1f - (dragY.value / sheetHeightPx).coerceIn(0f, 1f))
     val showScrim by remember { derivedStateOf { depth() > 0.001f } }
+
+    // A card held aside by a use swipe (coupon id to offset), so it can slide home once the use
+    // sheet closes and the card is rebuilt.
+    var heldCard by remember { mutableStateOf<Pair<Long, Float>?>(null) }
 
     fun openSheet(c: Coupon, use: Boolean = false) {
         focusManager.clearFocus()
@@ -393,8 +499,18 @@ fun HomeScreen(
                     item(key = "search") {
                         SearchField(searchQuery, onQueryChange = { searchQuery = it }, onDone = { focusManager.clearFocus() })
                     }
-                    if (categories.isNotEmpty()) {
+                    if (!ready && showSkeleton) {
+                        // In the rough shape of the list it stands in for, like RestaurantRatings.
+                        items(SkeletonRows, key = { "skeleton-$it" }) {
+                            CouponCardSkeleton(Modifier.padding(top = if (it == 0) 22.dp else 0.dp, bottom = 10.dp))
+                        }
+                    }
+                    // Top-to-bottom order of the rows, for the first-show stagger.
+                    val pendingOrder = 1
+                    val listCaptionOrder = if (visiblePending.isNotEmpty()) pendingOrder + 1 + visiblePending.size else 1
+                    if (ready && categories.isNotEmpty()) {
                         item(key = "chips") {
+                            Box(Modifier.entrance(firstShow, order = 0)) {
                             CategoryChips(
                                     categories = categories,
                                     selectedIds = selectedCategoryIds,
@@ -404,17 +520,21 @@ fun HomeScreen(
                                     },
                                     onClear = { selectedCategoryIds = emptySet() }
                             )
+                            }
                         }
                     }
-                    if (visiblePending.isNotEmpty()) {
+                    if (ready && visiblePending.isNotEmpty()) {
                         item(key = "pending-caption") {
                             SectionCaption(
                                     "Found in your SMS",
                                     trailing = visiblePending.size.toString(),
-                                    modifier = Modifier.animateItem().padding(top = 22.dp, bottom = 10.dp)
+                                    modifier =
+                                            itemMotion()
+                                                    .entrance(firstShow, pendingOrder)
+                                                    .padding(top = 22.dp, bottom = 10.dp)
                             )
                         }
-                        items(visiblePending, key = { "pending-${it.id}" }) { p ->
+                        itemsIndexed(visiblePending, key = { _, it -> "pending-${it.id}" }) { i, p ->
                             PendingCouponCard(
                                     coupon = p,
                                     category = categoryOf(p),
@@ -439,18 +559,21 @@ fun HomeScreen(
                                     },
                                     onEdit = { editCoupon = p },
                                     onRetryAi = { couponViewModel.retryAi(p) },
-                                    modifier = Modifier.animateItem().padding(bottom = 10.dp)
+                                    modifier = itemMotion().entrance(firstShow, pendingOrder + 1 + i).padding(bottom = 10.dp)
                             )
                         }
                     }
-                    item(key = "list-caption") {
+                    if (ready) item(key = "list-caption") {
                         SectionCaption(
                                 sortOption.caption(),
                                 trailing = if (coupons.isEmpty()) null else "${filteredCoupons.size} of ${coupons.size}",
-                                modifier = Modifier.animateItem().padding(top = 22.dp, bottom = 10.dp)
+                                modifier =
+                                        itemMotion()
+                                                .entrance(firstShow, listCaptionOrder)
+                                                .padding(top = 22.dp, bottom = 10.dp)
                         )
                     }
-                    if (filteredCoupons.isEmpty()) {
+                    if (ready && filteredCoupons.isEmpty()) {
                         item(key = "empty") {
                             EmptyState(
                                     hasCoupons = coupons.isNotEmpty(),
@@ -463,10 +586,11 @@ fun HomeScreen(
                             )
                         }
                     }
-                    items(filteredCoupons, key = { it.id }) { coupon ->
+                    itemsIndexed(if (ready) filteredCoupons else emptyList(), key = { _, it -> it.id }) { i, coupon ->
                         var heightPx by remember { mutableIntStateOf(0) }
                         Box(
-                                Modifier.animateItem()
+                                itemMotion()
+                                        .entrance(firstShow, listCaptionOrder + 1 + i)
                                         .padding(bottom = 10.dp)
                                         // Hold the row's space while its card is up in the sheet.
                                         .heightIn(min = with(density) { heightPx.toDp() })
@@ -485,7 +609,13 @@ fun HomeScreen(
                                             if (coupon.redeemValue() != null) pass = coupon to cardCenters[coupon.id]
                                             else showMessage("No redeem code saved for ${coupon.name}")
                                         },
-                                        onSwipeUse = { openSheet(coupon, use = true) },
+                                        onSwipeUse = { at ->
+                                            heldCard = coupon.id to at
+                                            openSheet(coupon, use = true)
+                                        },
+                                        holdAside = selectedId == coupon.id,
+                                        heldOffset = heldCard?.takeIf { it.first == coupon.id }?.second ?: 0f,
+                                        onReturnedHome = { if (heldCard?.first == coupon.id) heldCard = null },
                                         onSwipeRedeem = { couponViewModel.redeemOneTimeUndoable(coupon) },
                                         onSwipeArchive = { couponViewModel.archiveUndoable(coupon) },
                                         modifier =
