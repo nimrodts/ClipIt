@@ -3,19 +3,22 @@ package com.nimroddayan.clipit.data.ai
 import com.nimroddayan.clipit.data.gemini.ParsedCoupon
 import java.time.LocalDate
 import java.time.ZoneOffset
+import com.nimroddayan.clipit.data.model.hasExpiration
+import com.nimroddayan.clipit.data.model.needsDetails
+import com.nimroddayan.clipit.data.model.realRedeemCode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PendingCouponBuilderTest {
 
-    private val now = 1_790_000_000_000L
     private val sms = "Your Fox gift card: 1234-5678, 100 NIS"
     private val good = ParsedCoupon("Fox", 100.0, "2027-01-31", "Fox gift card", "1234-5678", null)
 
     private fun build(parsed: ParsedCoupon) =
-        PendingCouponBuilder.build(parsed, sender = "BuyMe", sms = sms, now = now, zone = ZoneOffset.UTC)
+        PendingCouponBuilder.build(parsed, sender = "BuyMe", sms = sms, zone = ZoneOffset.UTC)
 
     @Test
     fun `successful parse becomes a pending coupon with no ai status`() {
@@ -50,17 +53,33 @@ class PendingCouponBuilderTest {
     }
 
     @Test
-    fun `unparseable expiration defaults to one year from now`() {
-        assertEquals(now + 31_536_000_000L, build(good.copy(expirationDate = "soon")).expirationDate)
-        assertEquals(now + 31_536_000_000L, build(good.copy(expirationDate = null)).expirationDate)
+    fun `a missing expiration is left unknown, not guessed`() {
+        for (date in listOf("soon", null)) {
+            val coupon = build(good.copy(expirationDate = date))
+            assertFalse(coupon.hasExpiration)
+            assertTrue(coupon.needsDetails)
+        }
+        assertFalse(build(good).needsDetails)
     }
 
     @Test
-    fun `no value and no code becomes a review required draft holding the sms`() {
+    fun `no value and no code becomes a draft holding the sms, without an invented name or code`() {
         val coupon = build(good.copy(initialValue = null, redeemCode = null))
-        assertEquals("Review Required", coupon.name)
-        assertEquals("REVIEW-$now", coupon.redeemCode)
+        assertEquals("Fox", coupon.name)
+        assertNull(coupon.redeemCode)
+        assertTrue(coupon.needsDetails)
         assertEquals(sms, coupon.creationMessage)
+    }
+
+    @Test
+    fun `a code without a value still needs details`() {
+        assertTrue(build(good.copy(initialValue = null)).needsDetails)
+    }
+
+    @Test
+    fun `placeholder codes from older versions are not treated as codes`() {
+        assertNull(build(good).copy(redeemCode = "REVIEW-1790000000000").realRedeemCode)
+        assertEquals("REVIEW-ME", build(good).copy(redeemCode = "REVIEW-ME").realRedeemCode)
     }
 
     @Test

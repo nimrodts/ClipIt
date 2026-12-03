@@ -1,5 +1,7 @@
 package com.nimroddayan.clipit.util
 
+import com.nimroddayan.clipit.data.model.ArchiveDates
+import com.nimroddayan.clipit.data.model.Coupon
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -15,7 +17,7 @@ data class ExpiryLabel(val text: String, val urgency: ExpiryUrgency, val daysLef
 
 /**
  * Relative expiry for a coupon card: "Expires today", "Expires tomorrow", "N days left",
- * "Until 14 Mar", or "Expired N days ago". Days are calendar days in [zone].
+ * "Until 14 Mar" ("Until 14 Mar 2031" in another year), or "Expired N days ago". Days are calendar days in [zone].
  */
 fun expiryLabel(
         expirationDate: Long,
@@ -37,7 +39,7 @@ fun expiryLabel(
         days <= 30 -> ExpiryLabel("$days days left", ExpiryUrgency.Normal, days)
         else ->
                 ExpiryLabel(
-                        "Until " + expiry.format(DateTimeFormatter.ofPattern("d MMM", locale)),
+                        "Until " + expiry.format(DateTimeFormatter.ofPattern(if (expiry.year == today.year) "d MMM" else "d MMM yyyy", locale)),
                         ExpiryUrgency.Normal,
                         days
                 )
@@ -48,6 +50,44 @@ fun expiryLabel(
 fun formatDate(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
         Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
                 .format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+
+/** When an archived coupon was finished: used up, or put away with money left. */
+fun archiveDateLabel(
+        coupon: Coupon,
+        dates: ArchiveDates?,
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+): String {
+    val used = dates?.lastUsed.takeIf { coupon.currentValue <= 0 }
+    val archived = dates?.lastArchived
+    return when {
+        used != null -> "Used ${formatDate(used, zone, locale)}"
+        archived != null -> "Archived ${formatDate(archived, zone, locale)}"
+        else -> "Archived"
+    }
+}
+
+/** Says what undoing a history entry will change, before it happens. */
+fun undoMessage(before: Coupon, after: Coupon, symbol: String, locale: Locale = Locale.getDefault()): String {
+    val effects = mutableListOf<String>()
+    if (before.currentValue != after.currentValue && !after.isOneTime) {
+        effects += "The balance goes from ${formatMoney(before.currentValue, symbol, locale)} to ${formatMoney(after.currentValue, symbol, locale)}."
+    }
+    if (before.isArchived && !after.isArchived) effects += "The coupon goes back to your list."
+    if (!before.isArchived && after.isArchived) effects += "The coupon goes back to the archive."
+    val details =
+            listOfNotNull(
+                    "name".takeIf { before.name != after.name },
+                    "initial value".takeIf { before.initialValue != after.initialValue },
+                    "expiration date".takeIf { before.expirationDate != after.expirationDate },
+                    "category".takeIf { before.categoryId != after.categoryId },
+                    "redeem code".takeIf { before.redeemCode != after.redeemCode },
+                    "redemption link".takeIf { before.redemptionUrl != after.redemptionUrl },
+                    "single-use setting".takeIf { before.isOneTime != after.isOneTime },
+            )
+    if (details.isNotEmpty()) effects += "Restored to how it was before: ${details.joinToString()}."
+    return effects.joinToString(" ") + " Everything after this change is kept."
+}
 
 private fun moneyFormat(locale: Locale, decimals: Int): NumberFormat =
         NumberFormat.getNumberInstance(locale).apply {
@@ -72,5 +112,29 @@ fun formatMoneyShort(amount: Double, symbol: String, locale: Locale = Locale.get
     return symbol + moneyFormat(locale, if (whole) 0 else 2).format(cents)
 }
 
-/** Parses what a person types into an amount field; accepts "12.5" and "12,5". */
-fun parseAmount(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()
+/** An amount as a person would type it: "300" or "35.90". Always readable by [parseAmount]. */
+fun formatPlain(value: Double): String =
+        if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.US, "%.2f", value)
+
+/**
+ * Parses what a person types or pastes into an amount field: "12.5", "12,5", "₪50", "1,234.50".
+ * A single comma is a decimal separator unless exactly three digits follow it ("1,234").
+ */
+fun parseAmount(text: String): Double? {
+    val number = text.filterNot { it.isWhitespace() || it in CurrencySymbols || it.category == CharCategory.FORMAT }
+    if (number.any { it !in '0'..'9' && it != '.' && it != ',' && it != '-' }) return null
+    val comma = number.lastIndexOf(',')
+    val dot = number.lastIndexOf('.')
+    val commaIsGrouping =
+            comma >= 0 &&
+                    (dot > comma || number.count { it == ',' } > 1 || (dot < 0 && number.length - comma - 1 == 3 && comma > 0))
+    val normalized =
+            when {
+                commaIsGrouping -> number.replace(",", "")
+                comma > dot && dot >= 0 -> number.replace(".", "").replace(',', '.') // "1.234,50"
+                else -> number.replace(',', '.')
+            }
+    return normalized.toDoubleOrNull()
+}
+
+private const val CurrencySymbols = "₪$€£¥"

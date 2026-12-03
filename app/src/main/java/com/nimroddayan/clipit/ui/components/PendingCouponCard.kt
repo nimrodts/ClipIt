@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import com.nimroddayan.clipit.data.ai.AiStatus
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.hasExpiration
+import com.nimroddayan.clipit.data.model.hasValue
+import com.nimroddayan.clipit.data.model.needsDetails
 import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.util.formatDate
 import com.nimroddayan.clipit.util.formatMoneyShort
@@ -82,15 +85,33 @@ fun PendingCouponCard(
             Spacer(Modifier.width(10.dp))
             SmallButton("Dismiss", filled = false, onClick = onDismiss)
             Spacer(Modifier.width(6.dp))
-            SmallButton("Add", filled = true, onClick = onAdd)
+            // A coupon with something missing is completed in the editor, not added as it is.
+            if (coupon.needsDetails) SmallButton("Fill in", filled = true, onClick = onEdit)
+            else SmallButton("Add", filled = true, onClick = onAdd)
         }
         val meta =
                 listOfNotNull(
-                        if (coupon.isOneTime) "Single use" else formatMoneyShort(coupon.currentValue, currencySymbol),
+                        when {
+                            coupon.isOneTime -> "Single use"
+                            coupon.hasValue -> formatMoneyShort(coupon.currentValue, currencySymbol)
+                            else -> null
+                        },
                         category?.name,
-                        "until ${formatDate(coupon.expirationDate)}"
+                        if (coupon.hasExpiration) "until ${formatDate(coupon.expirationDate)}" else null
                 )
-        Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val missing =
+                when {
+                    !coupon.hasValue && !coupon.hasExpiration -> "Value and expiration date not found"
+                    !coupon.hasValue -> "Value not found"
+                    !coupon.hasExpiration -> "Expiration date not found"
+                    else -> null
+                }
+        if (meta.isNotEmpty()) {
+            Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (missing != null) {
+            Text(missing, style = MaterialTheme.typography.bodySmall, color = ext.warn, fontWeight = FontWeight.Medium)
+        }
         val sms = coupon.sourceSms ?: coupon.creationMessage
         if (!sms.isNullOrBlank()) {
             Text(

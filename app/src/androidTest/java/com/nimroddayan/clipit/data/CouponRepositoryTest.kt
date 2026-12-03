@@ -241,7 +241,7 @@ class CouponRepositoryTest {
     }
 
     @Test
-    fun undo_deletesHistoryEntry() = runTest {
+    fun undo_keepsTheEntryButStopsCountingIt() = runTest {
         val coupon = createTestCoupon(currentValue = 100.0)
         repository.insert(coupon)
         val insertedCoupon = couponDao.getAll().first().first()
@@ -255,6 +255,8 @@ class CouponRepositoryTest {
         val historyAfter = couponHistoryDao.getHistoryForCoupon(insertedCoupon.id).first()
         val remainingUseEntries = historyAfter.filter { it.action == "Coupon Used" }
         assertTrue(remainingUseEntries.isEmpty())
+        assertEquals(1, historyAfter.count { it.action == "Undone: Coupon Used" })
+        assertEquals(0.0, couponDao.getTotalSpent().first(), 0.001)
     }
 
     // ========== Update with Change Summary Tests ==========
@@ -277,20 +279,48 @@ class CouponRepositoryTest {
     }
 
     @Test
-    fun update_createsUseHistoryWhenValueReduced() = runTest {
-        val coupon = createTestCoupon(currentValue = 100.0)
-        repository.insert(coupon)
+    fun update_doesNotCountALowerValueAsSpending() = runTest {
+        repository.insert(createTestCoupon(currentValue = 100.0))
         val insertedCoupon = couponDao.getAll().first().first()
 
-        // Update with reduced value (simulating manual balance reduction)
-        val updatedCoupon = insertedCoupon.copy(currentValue = 60.0)
-        repository.update(updatedCoupon)
+        repository.update(insertedCoupon.copy(currentValue = 60.0))
 
         val history = couponHistoryDao.getHistoryForCoupon(insertedCoupon.id).first()
-        val useEntry = history.find { it.action == "Coupon Used" }
+        assertTrue(history.none { it.action == "Coupon Used" })
+        assertEquals(0.0, couponDao.getTotalSpent().first(), 0.001)
+        assertEquals(60.0, couponDao.getCouponById(insertedCoupon.id)!!.currentValue, 0.001)
+    }
 
-        assertNotNull(useEntry)
-        assertEquals("40.0", useEntry?.changeSummary) // 100 - 60 = 40
+    @Test
+    fun update_withoutChangesLeavesNoHistory() = runTest {
+        repository.insert(createTestCoupon())
+        val insertedCoupon = couponDao.getAll().first().first()
+
+        repository.update(insertedCoupon)
+
+        assertEquals(listOf("Coupon Created"), couponHistoryDao.getHistoryForCoupon(insertedCoupon.id).first().map { it.action })
+    }
+
+    @Test
+    fun approveCoupon_leavesNoEditInHistory() = runTest {
+        repository.insert(createTestCoupon().copy(isPending = true))
+        val pending = couponDao.getPendingCoupons().first().single()
+
+        repository.approveCoupon(pending)
+
+        assertEquals(listOf("Coupon Created"), couponHistoryDao.getHistoryForCoupon(pending.id).first().map { it.action })
+    }
+
+    @Test
+    fun spending_comesFromUsesInEveryTotal() = runTest {
+        repository.insert(createTestCoupon(currentValue = 100.0))
+        val coupon = couponDao.getAll().first().single()
+        repository.use(coupon, 30.0)
+        repository.update(couponDao.getCouponById(coupon.id)!!.copy(currentValue = 50.0))
+
+        assertEquals(30.0, couponDao.getTotalSpent().first(), 0.001)
+        assertEquals(30.0, couponDao.getSpendingByCategory().first().sumOf { it.totalSpent }, 0.001)
+        assertEquals(30.0, couponHistoryDao.getSpendingByMonth().first().sumOf { it.totalSpent }, 0.001)
     }
 
     // ========== Restore (snackbar Undo) Tests ==========

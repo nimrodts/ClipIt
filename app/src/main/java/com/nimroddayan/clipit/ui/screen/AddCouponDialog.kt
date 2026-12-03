@@ -19,11 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -55,8 +52,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.nimroddayan.clipit.data.model.Category
+import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.CouponForm
+import com.nimroddayan.clipit.ui.components.AmountField
+import com.nimroddayan.clipit.ui.components.RedemptionFields
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
+import com.nimroddayan.clipit.util.formatPlain
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,17 +70,7 @@ import kotlinx.coroutines.launch
 fun AddCouponDialog(
         categoryViewModel: CategoryViewModel,
         couponViewModel: CouponViewModel,
-        onAddCoupon:
-                (
-                        String,
-                        Double,
-                        Long,
-                        Long?,
-                        String?,
-                        String?,
-                        String?,
-                        Boolean,
-                        () -> Unit) -> Unit,
+        onAddCoupon: (Coupon, () -> Unit) -> Unit,
         onDismiss: () -> Unit,
         onAddCategory: () -> Unit
 ) {
@@ -87,9 +79,8 @@ fun AddCouponDialog(
     var value by remember { mutableStateOf("") }
     var isOneTime by remember { mutableStateOf(false) }
     var expiration by remember { mutableStateOf<Long?>(null) }
-    var redeemCode by remember { mutableStateOf<String?>("") }
-    var redemptionUrl by remember { mutableStateOf<String?>("") }
-    var isUrlMode by remember { mutableStateOf(false) }
+    var redeemCode by remember { mutableStateOf("") }
+    var redemptionUrl by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -107,22 +98,15 @@ fun AddCouponDialog(
     LaunchedEffect(parsedCoupon) {
         parsedCoupon?.let { coupon ->
             name = coupon.storeName ?: name
-            value = coupon.initialValue?.toString() ?: value
+            value = coupon.initialValue?.let(::formatPlain) ?: value
 
-            // Auto-fill logic for Code/URL
-            if (!coupon.redemptionUrl.isNullOrBlank()) {
-                redemptionUrl = coupon.redemptionUrl
-                isUrlMode = true
-                // Also fill code if available, just in case user switches back
-                redeemCode = coupon.redeemCode ?: redeemCode
-            } else {
-                redeemCode = coupon.redeemCode ?: redeemCode
-                isUrlMode = false
-            }
+            redeemCode = coupon.redeemCode ?: redeemCode
+            redemptionUrl = coupon.redemptionUrl ?: redemptionUrl
 
             coupon.expirationDate?.let {
                 val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                expiration = sdf.parse(it)?.time
+                // A date the AI wrote in another format is left for the user to pick.
+                expiration = runCatching { sdf.parse(it)?.time }.getOrNull() ?: expiration
             }
             // Never override a category the user already picked.
             if (selectedCategory == null) {
@@ -170,47 +154,15 @@ fun AddCouponDialog(
                     }
 
                     if (!isOneTime) {
-                        OutlinedTextField(
-                                value = value,
-                                onValueChange = { value = it },
-                                label = { Text("Initial Value") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.AttachMoney, contentDescription = null)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                        )
+                        AmountField(value, { value = it }, "Initial Value")
                     }
 
-                    Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(if (isUrlMode) "Redemption URL" else "Redeem Code")
-                        Switch(checked = isUrlMode, onCheckedChange = { isUrlMode = it })
-                    }
-
-                    if (isUrlMode) {
-                        OutlinedTextField(
-                                value = redemptionUrl ?: "",
-                                onValueChange = { redemptionUrl = it },
-                                label = { Text("Redemption URL") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Link, contentDescription = null)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        OutlinedTextField(
-                                value = redeemCode ?: "",
-                                onValueChange = { redeemCode = it },
-                                label = { Text("Redeem Code") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.QrCode, contentDescription = null)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    RedemptionFields(
+                            code = redeemCode,
+                            onCodeChange = { redeemCode = it },
+                            link = redemptionUrl,
+                            onLinkChange = { redemptionUrl = it },
+                    )
                     Box {
                         OutlinedTextField(
                                 value =
@@ -339,50 +291,42 @@ fun AddCouponDialog(
                         }
                     }
 
+                    val form =
+                            CouponForm(
+                                    name = name,
+                                    isOneTime = isOneTime,
+                                    initialValue = value,
+                                    redeemCode = redeemCode,
+                                    redemptionUrl = redemptionUrl,
+                                    expiration = expiration,
+                            )
+                    // Say what is missing once the user has started, not on an empty form.
+                    if (form.error != null && (name.isNotBlank() || value.isNotBlank())) {
+                        Text(
+                                form.error.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Button(
                             onClick = {
-                                expiration?.let { exp ->
-                                    val categoryId = selectedCategory?.id
-                                    val initialValue =
-                                            if (isOneTime) 1.0 else value.toDoubleOrNull() ?: 0.0
-                                    val codeValue = redeemCode
-                                    val urlValue = redemptionUrl
-                                    val finalRedeemCode: String?
-                                    val finalRedemptionUrl: String?
-                                    if (isUrlMode) {
-                                        finalRedeemCode = null
-                                        finalRedemptionUrl = urlValue?.takeIf { it.isNotBlank() }
-                                    } else {
-                                        val isCodeUrl =
-                                                !codeValue.isNullOrBlank() &&
-                                                        (codeValue.startsWith("http://") ||
-                                                                codeValue.startsWith("https://"))
-                                        finalRedeemCode =
-                                                if (isCodeUrl) null
-                                                else codeValue?.takeIf { it.isNotBlank() }
-                                        finalRedemptionUrl =
-                                                if (isCodeUrl) codeValue
-                                                else urlValue?.takeIf { it.isNotBlank() }
-                                    }
-                                    onAddCoupon(
-                                            name,
-                                            initialValue,
-                                            exp,
-                                            categoryId,
-                                            finalRedeemCode,
-                                            finalRedemptionUrl,
-                                            creationMessage,
-                                            isOneTime
-                                    ) { onDismiss() }
-                                }
+                                val new =
+                                        Coupon(
+                                                name = "",
+                                                currentValue = 0.0,
+                                                initialValue = 0.0,
+                                                expirationDate = 0L,
+                                                categoryId = selectedCategory?.id,
+                                                creationMessage = creationMessage,
+                                        )
+                                form.applyTo(new)?.let { onAddCoupon(it, onDismiss) }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled =
-                                    expiration != null &&
-                                            name.isNotBlank() &&
-                                            (isOneTime || value.isNotBlank())
+                            enabled = form.error == null
                     ) { Text("Save") }
 
                     Spacer(modifier = Modifier.height(8.dp))

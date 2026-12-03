@@ -23,7 +23,7 @@ ClipIt is a smart Android application designed to organize, track, and redeem de
 
 ### ☁️ Cloud & Local Backup
 *   **Google Drive Sync**: Seamlessly backup your entire database to Google Drive and restore it on any device.
-*   **Manual Export**: Export your database as a portable file for manual backups.
+*   **Manual Export**: Export your database as a portable file for manual backups. Importing one checks the file first, asks before replacing anything, and keeps your current data so you can go back.
 *   **Privacy Focused**: Your data belongs to you. No external servers are used other than your own Google Drive.
 
 ### 📜 History & Time Travel
@@ -33,7 +33,7 @@ The app maintains an immutable timeline of every action performed on a coupon, s
     *   **Edits**: Changes to name, date, category, etc.
     *   **Usage**: Deductions from balance.
     *   **Status**: Archiving/Unarchiving.
-*   **Restore Capability**: Revert a coupon to *any* previous state in its history. This is a non-destructive action that adds a "Restored" entry to the timeline, preserving the history chain.
+*   **Undo**: Reverse any single change, such as one use or one edit. Everything that happened after it is kept, and the entry stays in the timeline marked as undone.
 
 ## Tech Stack
 

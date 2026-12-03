@@ -2,20 +2,18 @@ package com.nimroddayan.clipit.data.ai
 
 import com.nimroddayan.clipit.data.gemini.ParsedCoupon
 import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.UNKNOWN_EXPIRATION
 import java.time.LocalDate
 import java.time.ZoneId
 
 /** Turns the parse result of an SMS into a pending coupon awaiting the user's review. */
 object PendingCouponBuilder {
 
-    const val REVIEW_REQUIRED_NAME = "Review Required"
-    private const val ONE_YEAR_MILLIS = 31_536_000_000L
-
+    /** Details the message didn't contain are left empty for the user to fill in, never guessed. */
     fun build(
         parsed: ParsedCoupon,
         sender: String,
         sms: String,
-        now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Coupon {
         val value = parsed.initialValue ?: 0.0
@@ -24,7 +22,7 @@ object PendingCouponBuilder {
             name = parsed.storeName ?: sender,
             currentValue = value,
             initialValue = value,
-            expirationDate = parseExpiration(parsed.expirationDate, zone) ?: (now + ONE_YEAR_MILLIS),
+            expirationDate = parseExpiration(parsed.expirationDate, zone) ?: UNKNOWN_EXPIRATION,
             categoryId = parsed.categoryId,
             redeemCode = parsed.redeemCode,
             creationMessage = parsed.description,
@@ -37,11 +35,7 @@ object PendingCouponBuilder {
         )
 
         // Nothing useful was found: keep a draft holding the SMS so the user can fill it in.
-        // The unique code lets it past the duplicate redeem code check.
-        if (value == 0.0 && coupon.redeemCode.isNullOrBlank()) {
-            return coupon.copy(name = REVIEW_REQUIRED_NAME, redeemCode = "REVIEW-$now", creationMessage = sms)
-        }
-        return coupon
+        return if (value == 0.0 && coupon.redeemCode.isNullOrBlank()) coupon.copy(creationMessage = sms) else coupon
     }
 
 

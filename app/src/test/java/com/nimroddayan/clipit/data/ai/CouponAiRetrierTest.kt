@@ -51,7 +51,7 @@ class CouponAiRetrierTest {
     }
 
     private fun retrier(store: FakeStore, result: ParsedCoupon = aiResult, onParse: (String) -> Unit = {}) =
-        CouponAiRetrier(parse = { onParse(it); result }, store = store, now = { 1_000L })
+        CouponAiRetrier(parse = { onParse(it); result }, store = store)
 
     @Test
     fun `success replaces the draft with the ai result and clears the failure`() = runTest {

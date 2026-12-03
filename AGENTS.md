@@ -46,7 +46,8 @@ ClipIt is an Android coupon management app built with:
 
 ### Test Locations
 - Unit tests: `app/src/test/java/`
-- Instrumented tests: `app/src/androidTest/java/`
+- Instrumented tests: `app/src/androidTest/java/`. They also run on the JVM with `./gradlew test`, through Robolectric.
+- Don't run `connectedDebugAndroidTest` on a phone with real coupons: Gradle uninstalls the app afterwards, and its data with it.
 
 ---
 

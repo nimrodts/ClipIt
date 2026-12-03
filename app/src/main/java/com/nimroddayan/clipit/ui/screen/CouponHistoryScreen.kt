@@ -2,6 +2,7 @@
 
 import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.util.formatMoney
+import com.nimroddayan.clipit.util.undoMessage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nimroddayan.clipit.data.HistoryAction
+import com.nimroddayan.clipit.data.isUndone
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.CouponHistory
 import com.nimroddayan.clipit.ui.viewmodel.HistoryViewModel
@@ -57,6 +60,7 @@ fun CouponHistoryScreen(
     val viewModel: HistoryViewModel = viewModel(factory = viewModelFactory)
     viewModel.setCouponId(couponId)
     val history by viewModel.history.collectAsState()
+    val undoPlans by viewModel.undoPlans.collectAsState()
     val currencySymbol by viewModel.currencySymbol.collectAsState()
     var showUndoConfirmationDialog by remember { mutableStateOf<CouponHistory?>(null) }
 
@@ -72,6 +76,7 @@ fun CouponHistoryScreen(
                 HistoryItem(
                         operation = operation,
                         currencySymbol = currencySymbol,
+                        canUndo = operation.id in undoPlans,
                         onUndo = { showUndoConfirmationDialog = it },
                 )
             }
@@ -84,8 +89,9 @@ fun CouponHistoryScreen(
                         showUndoConfirmationDialog = null
                     },
                     onDismiss = { showUndoConfirmationDialog = null },
-                    title = "Undo Operation",
-                    message = "Are you sure you want to undo this operation?"
+                    title = "Undo this change?",
+                    message = undoPlans[operation.id]?.let { undoMessage(it.before, it.after, currencySymbol) }.orEmpty(),
+                    confirmLabel = "Undo"
             )
         }
     }
@@ -95,6 +101,7 @@ fun CouponHistoryScreen(
 fun HistoryItem(
         operation: CouponHistory,
         currencySymbol: String,
+        canUndo: Boolean,
         onUndo: (CouponHistory) -> Unit,
 ) {
     operation.couponState?.let { couponState ->
@@ -162,11 +169,11 @@ fun HistoryItem(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (operation.action == "Coupon Used") {
+                    if (operation.action.removePrefix(HistoryAction.UNDONE_PREFIX) == HistoryAction.USED) {
                         Text(
-                                text = "Used " + formatMoney(operation.changeSummary.toDoubleOrNull() ?: 0.0, currencySymbol),
+                                text = (if (operation.isUndone) "Not counted: " else "Used ") + formatMoney(operation.changeSummary.toDoubleOrNull() ?: 0.0, currencySymbol),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (operation.isUndone) neutral else accent,
                                 fontWeight = FontWeight.SemiBold
                         )
                     } else if (operation.action != "Coupon Created" &&
@@ -189,7 +196,7 @@ fun HistoryItem(
                     )
                 }
 
-                if (!operation.action.equals("Coupon Created", ignoreCase = true)) {
+                if (canUndo) {
                     IconButton(onClick = { onUndo(operation) }) {
                         Icon(
                                 Icons.Filled.Undo,

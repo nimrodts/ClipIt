@@ -46,14 +46,14 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun addSenderToWhitelist(sender: String) {
         context.userPreferencesDataStore.edit { preferences ->
             val current = preferences[SMS_SENDER_WHITELIST] ?: emptySet()
-            preferences[SMS_SENDER_WHITELIST] = current + sender
+            preferences[SMS_SENDER_WHITELIST] = TrustedSenders.add(current, sender)
         }
     }
 
     suspend fun removeSenderFromWhitelist(sender: String) {
         context.userPreferencesDataStore.edit { preferences ->
             val current = preferences[SMS_SENDER_WHITELIST] ?: emptySet()
-            preferences[SMS_SENDER_WHITELIST] = current - sender
+            preferences[SMS_SENDER_WHITELIST] = TrustedSenders.remove(current, sender)
         }
     }
 }

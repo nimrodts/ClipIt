@@ -7,7 +7,9 @@ import com.nimroddayan.clipit.CouponApplication
 import com.nimroddayan.clipit.data.UserPreferencesRepository
 import com.nimroddayan.clipit.data.ai.AiStatus
 import com.nimroddayan.clipit.data.ai.CouponParser
+import com.nimroddayan.clipit.data.TrustedSenders
 import com.nimroddayan.clipit.data.ai.PendingCouponBuilder
+import com.nimroddayan.clipit.data.model.needsDetails
 import kotlinx.coroutines.flow.first
 
 class CouponExtractionWorker(context: Context, params: WorkerParameters) :
@@ -24,7 +26,7 @@ class CouponExtractionWorker(context: Context, params: WorkerParameters) :
 
         // 1. Whitelist Check
         val whitelist = userPreferencesRepository.smsSenderWhitelist.first()
-        if (whitelist.isNotEmpty() && !whitelist.contains(sender)) {
+        if (!TrustedSenders.allows(whitelist, sender)) {
             android.util.Log.d(
                     "CouponWorker",
                     "Sender not in whitelist. Whitelist size: ${whitelist.size}"
@@ -50,8 +52,7 @@ class CouponExtractionWorker(context: Context, params: WorkerParameters) :
                     PendingCouponBuilder.build(
                             parsedCoupon,
                             sender,
-                            smsBody,
-                            System.currentTimeMillis()
+                            smsBody
                     )
             if (parsedCoupon.error != null) {
                 android.util.Log.w(
@@ -79,11 +80,11 @@ class CouponExtractionWorker(context: Context, params: WorkerParameters) :
                                 "Coupon saved — AI failed",
                                 "From $sender. Open Pending Coupons to retry or edit."
                         )
-                coupon.name == PendingCouponBuilder.REVIEW_REQUIRED_NAME ->
+                coupon.needsDetails ->
                         CouponNotifier.show(
                                 context,
-                                "Coupon Review Needed",
-                                "Extraction failed. Tap to edit manually."
+                                "Coupon needs details",
+                                "From $sender. Some details weren’t in the message."
                         )
                 else -> CouponNotifier.show(context, "New Coupon Found", "Pending review: $from")
             }

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.MonthlySpending
+import com.nimroddayan.clipit.data.model.availableBalance
 import com.nimroddayan.clipit.ui.components.CategoryDot
 import com.nimroddayan.clipit.ui.components.GroupDivider
 import com.nimroddayan.clipit.ui.components.GroupRow
@@ -78,7 +79,6 @@ fun DashboardScreen(
         coupons: List<Coupon> = emptyList(),
         bottomPadding: Dp = 0.dp,
 ) {
-    val totalBalance by viewModel.totalBalance.collectAsState()
     val totalSpent by viewModel.totalSpent.collectAsState()
     val spendingByCategory by viewModel.spendingByCategory.collectAsState()
     val spendingByMonth by viewModel.spendingByMonth.collectAsState()
@@ -87,6 +87,7 @@ fun DashboardScreen(
 
     val now = System.currentTimeMillis()
     val active = coupons.filter { expiryLabel(it.expirationDate, now).daysLeft >= 0 }
+    val totalBalance = availableBalance(coupons) { expiryLabel(it.expirationDate, now).daysLeft < 0 }
     val giftCards = active.count { !it.isOneTime }
     val singles = active.count { it.isOneTime }
     val expiringSoon =

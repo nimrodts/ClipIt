@@ -6,7 +6,18 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import com.nimroddayan.clipit.data.model.realRedeemCode
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +101,7 @@ import com.nimroddayan.clipit.util.expiryLabel
 import com.nimroddayan.clipit.util.formatDate
 import com.nimroddayan.clipit.util.formatMoney
 import com.nimroddayan.clipit.util.formatMoneyShort
+import com.nimroddayan.clipit.util.formatPlain
 import com.nimroddayan.clipit.util.parseAmount
 import kotlinx.coroutines.delay
 
@@ -153,7 +165,8 @@ fun CouponSheetHeader(
             Row {
                 Text(expiry.text, style = MaterialTheme.typography.bodyMedium, color = expiryColor(expiry),
                         fontWeight = if (expiry.urgency == ExpiryUrgency.Normal) FontWeight.Normal else FontWeight.Medium)
-                if (expiry.daysLeft >= 0) {
+                // Beyond 30 days the label is already the date.
+                if (expiry.daysLeft in 0..30) {
                     Text(
                             " · until ${formatDate(coupon.expirationDate)}",
                             style = MaterialTheme.typography.bodyMedium.tabular,
@@ -171,7 +184,7 @@ fun CouponSheetHeader(
 fun CouponSheetBody(
         coupon: Coupon,
         currencySymbol: String,
-        focusUse: Boolean,
+        focusUse: Int,
         onUse: (Double) -> Unit,
         onRedeem: () -> Unit,
         onShowCode: (Offset) -> Unit,
@@ -189,13 +202,15 @@ fun CouponSheetBody(
 
     Column(
             modifier.fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    // Outside the scroll, so the keyboard shrinks the visible area and what is
+                    // scrolled into view lands above it.
                     .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val code = coupon.redeemCode?.takeIf { it.isNotBlank() }
+        val code = coupon.realRedeemCode
         if (code != null) {
             var copied by remember { mutableStateOf(false) }
             LaunchedEffect(copied) {
@@ -230,9 +245,12 @@ fun CouponSheetBody(
         }
         val url = coupon.redemptionUrl?.takeIf { it.isNotBlank() }
         if (url != null) {
-            PressableBlock(onClick = { uriHandler.openUri(url) }) {
+            var failed by remember(url) { mutableStateOf(false) }
+            PressableBlock(onClick = { failed = !uriHandler.openLink(url) }) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Open redemption page", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall,
+                    Text(
+                            if (failed) "This link can’t be opened" else "Open redemption page",
+                            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f))
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 }
@@ -397,12 +415,12 @@ private fun linkify(text: String, styles: TextLinkStyles, onOpen: (String) -> Un
             }
         }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun UseAmountSection(
+internal fun UseAmountSection(
         coupon: Coupon,
         currencySymbol: String,
-        focusUse: Boolean,
+        focusUse: Int,
         onUse: (Double) -> Unit,
 ) {
     val ext = MaterialTheme.extendedColors
@@ -419,9 +437,22 @@ private fun UseAmountSection(
     val valid = error == null && amount != null && amount > 0
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusUse) {
-        if (focusUse) {
+        if (focusUse > 0) {
             delay(380) // let the sheet arrive before the keyboard does
             focus.requestFocus()
+        }
+    }
+    // While typing, keep the whole block above the keyboard: the quick amounts and the button too,
+    // not only the line being typed on.
+    val block = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var blockHeight by remember { mutableIntStateOf(0) }
+    val keyboardHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(focused, keyboardHeight, blockHeight) {
+        if (focused) {
+            // The sheet takes its new height in this frame's layout, so scroll in the next one.
+            withFrameNanos {}
+            block.bringIntoView()
         }
     }
     val submit = {
@@ -431,7 +462,12 @@ private fun UseAmountSection(
         }
     }
     Column(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(ext.fill).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
+            Modifier.bringIntoViewRequester(block)
+                    .onSizeChanged { blockHeight = it.height }
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(ext.fill)
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("AMOUNT TO USE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -450,7 +486,7 @@ private fun UseAmountSection(
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { submit() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }
                 )
             }
         }
@@ -471,9 +507,6 @@ private fun UseAmountSection(
         )
     }
 }
-
-private fun formatPlain(value: Double): String =
-        if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.US, "%.2f", value)
 
 @Composable
 private fun QuickChip(label: String, onClick: () -> Unit) {
