@@ -1,9 +1,36 @@
 package com.nimroddayan.clipit.data.gemini
 
-data class ModelOption(val id: String, val label: String, val available: Boolean)
+data class ModelOption(val id: String, val label: String, val available: Boolean) {
+    /** The label without the id in brackets. */
+    val name: String
+        get() = label.substringBefore(" (")
+}
+
+/** Whether a model is worth choosing, best first. */
+enum class ModelHealth { Works, TryLater, Untested, Fails }
 
 /** Builds the model dropdown entries from the live list (or the built-in list when it's unavailable). */
 object ModelOptions {
+
+    fun health(option: ModelOption, result: ModelTestResult?): ModelHealth =
+        when {
+            !option.available -> ModelHealth.Fails
+            result == null -> ModelHealth.Untested
+            else -> when (result.status) {
+                ModelTestStatus.WORKS -> ModelHealth.Works
+                ModelTestStatus.DAILY_LIMIT, ModelTestStatus.RATE_LIMITED -> ModelHealth.TryLater
+                ModelTestStatus.NO_FREE_QUOTA, ModelTestStatus.INVALID_KEY, ModelTestStatus.ERROR -> ModelHealth.Fails
+            }
+        }
+
+
+    /** The models in their usual order within each group; empty groups are left out. */
+    fun byHealth(
+        options: List<ModelOption>,
+        results: Map<String, ModelTestResult>,
+    ): List<Pair<ModelHealth, List<ModelOption>>> =
+        options.groupBy { health(it, results[it.id]) }.toSortedMap().toList()
+
 
     fun build(fetched: List<GeminiModelInfo>?, selectedId: String): List<ModelOption> {
         val options = (fetched?.filter { isUsableForExtraction(it.id) }

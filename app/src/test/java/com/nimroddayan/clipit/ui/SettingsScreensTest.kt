@@ -1,5 +1,6 @@
 package com.nimroddayan.clipit.ui
 
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.nimroddayan.clipit.CouponApplication
@@ -18,6 +21,10 @@ import com.nimroddayan.clipit.data.UserPreferencesRepository
 import com.nimroddayan.clipit.data.db.AppDatabase
 import com.nimroddayan.clipit.data.gemini.DetectionMode
 import com.nimroddayan.clipit.data.gemini.GeminiApiKeyRepository
+import com.nimroddayan.clipit.data.gemini.ModelOption
+import com.nimroddayan.clipit.data.gemini.ModelTestResult
+import com.nimroddayan.clipit.data.gemini.ModelTestStatus
+import com.nimroddayan.clipit.ui.components.ModelPickerSheet
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.ui.screen.AddCouponDialog
@@ -31,31 +38,46 @@ import com.nimroddayan.clipit.ui.viewmodel.SettingsViewModel
 import com.nimroddayan.clipit.ui.viewmodel.ViewModelFactory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
 class SettingsScreensTest {
-    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
-
     private val app = ApplicationProvider.getApplicationContext<CouponApplication>()
     private val keys = GeminiApiKeyRepository(app)
-    private val factory
-        get() = ViewModelFactory(app, app.couponRepository, keys, UserPreferencesRepository(app))
+    private val viewModels = ViewModelStore()
 
-    @Before fun open() = app.resetDependencies()
+    /** Outside the compose rule, so the database closes only after everything reading it has stopped. */
+    @get:Rule(order = 0)
+    val database =
+            object : ExternalResource() {
+                override fun before() = app.resetDependencies()
 
-    @After
-    fun close() {
-        AppDatabase.destroyInstance()
-        app.resetDependencies()
-    }
+                override fun after() {
+                    viewModels.clear()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    AppDatabase.destroyInstance()
+                    app.resetDependencies()
+                }
+            }
+
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun <T : ViewModel> owned(viewModel: T): T = viewModel.also { viewModels.put(it.javaClass.name, it) }
+
+    private fun couponViewModel() = owned(factory().create(CouponViewModel::class.java))
+
+    private fun settingsViewModel() = owned(factory().create(SettingsViewModel::class.java))
+
+    private fun categoryViewModel() = owned(CategoryViewModel(app.database))
+
+    private fun factory() = ViewModelFactory(app, app.couponRepository, keys, UserPreferencesRepository(app))
 
     /** Robolectric doesn't deliver touches to a bottom sheet's window, so its rows are used as a screen reader would. */
     private fun SemanticsNodeInteraction.activate() = performSemanticsAction(SemanticsActions.OnClick)
@@ -63,7 +85,7 @@ class SettingsScreensTest {
     /** The test runs on the main thread, so its work has to be let through while waiting. */
     private fun eventually(condition: () -> Boolean) =
             rule.waitUntil(5000) {
-                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idle()
                 rule.waitForIdle()
                 condition()
             }
@@ -73,16 +95,45 @@ class SettingsScreensTest {
 
     @Test
     fun `an AI choice is saved as soon as it is tapped`() {
-        rule.setContent { ClipItTheme { AiSettingsScreen(factory.create(SettingsViewModel::class.java), {}) } }
+        val settings = settingsViewModel()
+        rule.setContent { ClipItTheme { AiSettingsScreen(settings, {}) } }
         rule.onNodeWithText("Never use AI").performClick()
         eventually { runBlocking { keys.getDetectionMode.first() } == DetectionMode.REGEX_ONLY }
     }
 
     @Test
-    fun `adding a coupon needs a name, a value and a date`() {
+    fun `the model list says which model is in use and why others fail`() {
+        fun model(id: String) = ModelOption(id, "Model $id ($id)", available = true)
+        fun tested(status: ModelTestStatus) = ModelTestResult(status, null, 0L)
+        val chosen = mutableListOf<String>()
         rule.setContent {
             ClipItTheme {
-                AddCouponDialog(CategoryViewModel(app.database), factory.create(CouponViewModel::class.java), { _, _ -> }, {}, {})
+                ModelPickerSheet(
+                        options = listOf(model("a"), model("b"), model("c")),
+                        selectedId = "b",
+                        results = mapOf("a" to tested(ModelTestStatus.NO_FREE_QUOTA), "b" to tested(ModelTestStatus.WORKS)),
+                        testingIds = emptySet(),
+                        canTest = true,
+                        onSelect = { chosen += it.id },
+                        onTestAll = {},
+                        onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Model b").assertIsDisplayed()
+        rule.onNodeWithText("In use").assertIsDisplayed()
+        rule.onNodeWithText("Not free with your key").assertIsDisplayed()
+        rule.onNodeWithText("Model c").activate()
+        assertEquals(listOf("c"), chosen)
+    }
+
+    @Test
+    fun `adding a coupon needs a name, a value and a date`() {
+        val categories = categoryViewModel()
+        val coupons = couponViewModel()
+        rule.setContent {
+            ClipItTheme {
+                AddCouponDialog(categories, coupons, { _, _ -> }, {}, {})
             }
         }
         rule.onNodeWithText("Fill in from copied message").assertIsDisplayed()
@@ -96,7 +147,7 @@ class SettingsScreensTest {
     @Test
     fun `a category keeps its id when edited, and deleting takes two taps`() = runBlocking {
         val id = app.database.categoryDao().insert(Category(name = "Food", colorHex = "#ff9800", iconName = "Cafe"))
-        val categories = CategoryViewModel(app.database)
+        val categories = categoryViewModel()
         rule.setContent { ClipItTheme { CategoryManagementScreen(categories, {}) } }
         waitFor("Food")
         rule.onNodeWithText("Food").performClick()

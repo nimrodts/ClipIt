@@ -25,30 +25,16 @@ enum class ModelTestStatus {
 @Serializable
 data class ModelTestResult(val status: ModelTestStatus, val detail: String? = null, val testedAt: Long) {
 
-    /** Short tag for the model dropdown. */
-    val badge: String
-        get() = when (status) {
-            ModelTestStatus.WORKS -> "works"
-            ModelTestStatus.NO_FREE_QUOTA -> "no free quota"
-            ModelTestStatus.DAILY_LIMIT -> "daily limit reached"
-            ModelTestStatus.RATE_LIMITED -> "busy"
-            ModelTestStatus.INVALID_KEY -> "key rejected"
-            ModelTestStatus.ERROR -> "error"
-        }
-
-    val description: String
+    /** The outcome in a few words, as it was when tested. */
+    val summary: String
         get() = when (status) {
             ModelTestStatus.WORKS -> "Works with your key"
-            ModelTestStatus.NO_FREE_QUOTA -> "No free quota for this model on your key"
-            ModelTestStatus.DAILY_LIMIT -> "Daily limit reached: the model is free, but today's requests are used up"
-            ModelTestStatus.RATE_LIMITED ->
-                "Too many requests right now" + (detail?.let { ", try again in $it seconds" } ?: ", try again soon")
-            ModelTestStatus.INVALID_KEY -> "API key rejected"
+            ModelTestStatus.NO_FREE_QUOTA -> "Not free with your key"
+            ModelTestStatus.DAILY_LIMIT -> "Free, but the day’s requests were used up"
+            ModelTestStatus.RATE_LIMITED -> "Too many requests at once. Test it again."
+            ModelTestStatus.INVALID_KEY -> "Your API key was rejected"
             ModelTestStatus.ERROR -> "Error: ${detail ?: "unknown"}"
         }
-
-    val isFailure: Boolean
-        get() = status != ModelTestStatus.WORKS
 }
 
 

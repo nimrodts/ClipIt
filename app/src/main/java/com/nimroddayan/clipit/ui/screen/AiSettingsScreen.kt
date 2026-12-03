@@ -1,21 +1,11 @@
 ﻿package com.nimroddayan.clipit.ui.screen
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,12 +21,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nimroddayan.clipit.data.gemini.DetectionMode
+import com.nimroddayan.clipit.data.gemini.ModelOption
 import com.nimroddayan.clipit.ui.components.ActionRow
 import com.nimroddayan.clipit.ui.components.ChoiceRow
+import com.nimroddayan.clipit.ui.components.CurrentModelRow
+import com.nimroddayan.clipit.ui.components.ModelPickerSheet
 import com.nimroddayan.clipit.ui.components.GroupDivider
 import com.nimroddayan.clipit.ui.components.GroupNote
 import com.nimroddayan.clipit.ui.components.GroupedList
-import com.nimroddayan.clipit.ui.components.PickerRow
 import com.nimroddayan.clipit.ui.components.SectionCaption
 import com.nimroddayan.clipit.ui.components.SmallButton
 import com.nimroddayan.clipit.ui.components.SubScreen
@@ -124,97 +116,37 @@ private fun ModelGroup(viewModel: SettingsViewModel, hasApiKey: Boolean) {
     val selectedId by viewModel.geminiModel.collectAsState()
     val results by viewModel.modelTestResults.collectAsState()
     val testingIds by viewModel.testingModelIds.collectAsState()
-    val isTestingAll by viewModel.isTestingAllModels.collectAsState()
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
-    var confirmTestAll by remember { mutableStateOf<Int?>(null) }
     val isTesting = selectedId in testingIds
-    val result = results[selectedId]
+    val selected = models.options.firstOrNull { it.id == selectedId } ?: ModelOption(selectedId, selectedId, available = true)
 
     Column {
         GroupedList {
-            Box {
-                PickerRow(
-                        "Model",
-                        // The id in brackets is for the list; here it only pushes the name out.
-                        (models.options.firstOrNull { it.id == selectedId }?.label ?: selectedId).substringBefore(" ("),
-                        onClick = { choosing = true }
-                )
-                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                    models.options.forEach { option ->
-                        DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(option.label)
-                                        results[option.id]?.let {
-                                            Text(
-                                                    it.badge,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                },
-                                trailingIcon = {
-                                    if (option.id == selectedId) Icon(Icons.Outlined.Check, contentDescription = "Selected")
-                                },
-                                enabled = option.available,
-                                onClick = {
-                                    choosing = false
-                                    scope.launch { viewModel.saveGeminiModel(option.id) }
-                                }
-                        )
-                    }
-                }
-            }
+            CurrentModelRow(selected, results[selectedId], isTesting, onClick = { choosing = true })
             GroupDivider()
-            ActionRow(
-                    if (isTesting) "Testing…" else "Test this model",
-                    enabled = hasApiKey && !isTesting,
-                    trailing = { if (isTesting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
-            ) { viewModel.testModel(selectedId) }
-            GroupDivider()
-            ActionRow(
-                    if (isTestingAll) "Testing all models…" else "Test all models",
-                    enabled = hasApiKey && !isTestingAll
-            ) { confirmTestAll = viewModel.testableModelIds().size }
+            ActionRow("Test this model", enabled = hasApiKey && selected.available && !isTesting) { viewModel.testModel(selectedId) }
             models.error?.let { error ->
                 GroupDivider()
                 ActionRow("Try loading the models again", detail = "Couldn’t load them: $error") { viewModel.refreshModels() }
             }
         }
-        val note =
-                when {
-                    !hasApiKey -> "Save an API key to test models."
-                    models.isLoading -> "Loading models…"
-                    else -> result?.description
-                }
-        if (note != null) {
-            val failed = hasApiKey && !models.isLoading && result?.isFailure == true
-            GroupNote(
-                    note,
-                    Modifier.padding(top = 10.dp),
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        if (!hasApiKey) GroupNote("Save an API key to test models.", Modifier.padding(top = 10.dp))
     }
 
-    confirmTestAll?.let { count ->
-        AlertDialog(
-                onDismissRequest = { confirmTestAll = null },
-                title = { Text("Test all models?") },
-                text = {
-                    Text("This sends 1 short request to each of $count models. Each one counts as one request against that model's limits.")
+    if (choosing) {
+        ModelPickerSheet(
+                options = models.options,
+                selectedId = selectedId,
+                results = results,
+                testingIds = testingIds,
+                canTest = hasApiKey,
+                onSelect = {
+                    choosing = false
+                    scope.launch { viewModel.saveGeminiModel(it.id) }
                 },
-                confirmButton = {
-                    TextButton(
-                            onClick = {
-                                confirmTestAll = null
-                                viewModel.testAllModels()
-                            }
-                    ) { Text("Test $count models") }
-                },
-                dismissButton = { TextButton(onClick = { confirmTestAll = null }) { Text("Cancel") } }
+                onTestAll = viewModel::testAllModels,
+                onDismiss = { choosing = false }
         )
     }
 }
