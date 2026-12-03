@@ -68,6 +68,8 @@ class CouponViewModel(
 
     val allCoupons = couponRepository.allCoupons
     val archivedCoupons = couponRepository.archivedCoupons
+    /** When each archived coupon was used and archived, by coupon id. */
+    val archiveDates = couponRepository.archiveDates
     val pendingCoupons = couponRepository.pendingCoupons
 
     fun approve(coupon: Coupon) {

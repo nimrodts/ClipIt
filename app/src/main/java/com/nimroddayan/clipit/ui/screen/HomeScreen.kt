@@ -292,7 +292,8 @@ fun HomeScreen(
     var selectedCategoryIds by rememberSaveable { mutableStateOf(emptySet<Long>()) }
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var focusUse by remember { mutableStateOf(false) }
+    // Counts requests to start typing an amount, so asking again while the sheet is open works. 0 = none.
+    var focusUse by remember { mutableIntStateOf(0) }
     var pass by remember { mutableStateOf<Pair<Coupon, Offset?>?>(null) }
     var editCoupon by remember { mutableStateOf<Coupon?>(null) }
     var hiddenPendingIds by remember { mutableStateOf(emptySet<Long>()) }
@@ -364,7 +365,7 @@ fun HomeScreen(
 
     fun openSheet(c: Coupon, use: Boolean = false) {
         focusManager.clearFocus()
-        focusUse = use
+        focusUse = if (use) focusUse + 1 else 0
         scope.launch { dragY.snapTo(0f) }
         selectedId = c.id
     }
@@ -794,7 +795,18 @@ fun HomeScreen(
     }
 
     pass?.let { (coupon, origin) ->
-        RedeemPass(coupon = coupon, category = categoryOf(coupon), originInWindow = origin, onDismiss = { pass = null })
+        RedeemPass(
+                coupon = coupon,
+                category = categoryOf(coupon),
+                originInWindow = origin,
+                currencySymbol = currencySymbol,
+                onUse = { openSheet(coupon, use = true) },
+                onRedeem = {
+                    closeSheet()
+                    couponViewModel.redeemOneTimeUndoable(coupon)
+                },
+                onDismiss = { pass = null }
+        )
     }
 
     editCoupon?.let { coupon ->

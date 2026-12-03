@@ -13,7 +13,7 @@ import com.nimroddayan.clipit.data.model.CouponHistory
 
 @Database(
         entities = [Coupon::class, Category::class, CouponHistory::class],
-        version = 19,
+        version = AppDatabase.VERSION,
         exportSchema = false
 )
 @TypeConverters(com.nimroddayan.clipit.data.db.TypeConverters::class)
@@ -23,6 +23,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun couponHistoryDao(): CouponHistoryDao
 
     companion object {
+        const val VERSION = 19
+        /** The oldest database the registered migrations can upgrade. */
+        const val OLDEST_SUPPORTED_VERSION = 13
+
         @Volatile private var INSTANCE: AppDatabase? = null
 
         private val MIGRATION_12_13 =
@@ -189,6 +193,10 @@ abstract class AppDatabase : RoomDatabase() {
             }
             INSTANCE = null
         }
+
+        /** True once the database was closed to be replaced; the app has to restart to use it again. */
+        val isClosed: Boolean
+            get() = isShutdown
 
         fun enableAccess() {
             isShutdown = false

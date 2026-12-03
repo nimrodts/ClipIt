@@ -47,16 +47,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nimroddayan.clipit.CouponApplication
 import com.nimroddayan.clipit.data.gemini.GeminiApiKeyRepository
+import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModelFactory
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
 import com.nimroddayan.clipit.ui.viewmodel.ViewModelFactory
+import com.nimroddayan.clipit.util.archiveDateLabel
 import com.nimroddayan.clipit.util.getIconByName
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +79,7 @@ fun ArchivedCouponsScreen(
     val categoryViewModel: CategoryViewModel =
             viewModel(factory = CategoryViewModelFactory(app.database))
     val archivedCoupons by couponViewModel.archivedCoupons.collectAsState(initial = emptyList())
+    val archiveDates by couponViewModel.archiveDates.collectAsState(initial = emptyMap())
     val categories by categoryViewModel.allCategories.collectAsState(initial = emptyList())
 
     var showUnarchiveDialog by remember { mutableStateOf<Coupon?>(null) }
@@ -153,6 +153,7 @@ fun ArchivedCouponsScreen(
                 ArchivedCouponItem(
                         coupon = coupon,
                         category = category,
+                        dates = archiveDates[coupon.id],
                         onUnarchive = { showUnarchiveDialog = coupon },
                         onDelete = { showDeleteDialog = coupon },
                         onHistoryClick = { onNavigateToHistory(coupon.id) },
@@ -167,6 +168,7 @@ fun ArchivedCouponsScreen(
 fun ArchivedCouponItem(
         coupon: Coupon,
         category: Category?,
+        dates: ArchiveDates?,
         onUnarchive: () -> Unit,
         onDelete: () -> Unit,
         onHistoryClick: () -> Unit,
@@ -219,9 +221,7 @@ fun ArchivedCouponItem(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             modifier = Modifier.padding(top = 4.dp)
                     )
-                    val expirationText =
-                            "Used on: ${SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).format(Date(coupon.expirationDate))}"
-                    Text(text = expirationText, fontSize = 12.sp)
+                    Text(text = archiveDateLabel(coupon, dates), fontSize = 12.sp)
                 }
                 Box {
                     IconButton(onClick = { showMenu = true }) {

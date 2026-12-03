@@ -29,18 +29,15 @@ interface CouponDao {
     @Query("SELECT * FROM coupon WHERE isArchived = 1 AND isPending = 0")
     fun getArchived(): Flow<List<Coupon>>
 
+    // Spending comes from recorded uses, the same source as the monthly chart, so correcting a
+    // coupon's value isn't counted as money spent.
     @Query(
-            "SELECT SUM(currentValue) FROM coupon WHERE isArchived = 0 AND isOneTime = 0 AND isPending = 0"
-    )
-    fun getTotalBalance(): Flow<Double>
-
-    @Query(
-            "SELECT SUM(initialValue - currentValue) FROM coupon WHERE isOneTime = 0 AND isPending = 0"
+            "SELECT IFNULL(SUM(CAST(ch.changeSummary AS REAL)), 0) FROM coupon_history ch JOIN coupon co ON ch.couponId = co.id WHERE ch.action = 'Coupon Used' AND co.isOneTime = 0 AND co.isPending = 0"
     )
     fun getTotalSpent(): Flow<Double>
 
     @Query(
-            "SELECT IFNULL(c.name, 'Uncategorized') as name, IFNULL(c.colorHex, '#808080') as colorHex, SUM(co.initialValue - co.currentValue) as totalSpent FROM coupon co LEFT JOIN category c ON co.categoryId = c.id WHERE co.isOneTime = 0 AND co.isPending = 0 GROUP BY c.name, c.colorHex"
+            "SELECT IFNULL(c.name, 'Uncategorized') as name, IFNULL(c.colorHex, '#808080') as colorHex, SUM(CAST(ch.changeSummary AS REAL)) as totalSpent FROM coupon_history ch JOIN coupon co ON ch.couponId = co.id LEFT JOIN category c ON co.categoryId = c.id WHERE ch.action = 'Coupon Used' AND co.isOneTime = 0 AND co.isPending = 0 GROUP BY c.name, c.colorHex"
     )
     fun getSpendingByCategory(): Flow<List<CategorySpending>>
 

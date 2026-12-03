@@ -14,8 +14,8 @@ android {
         applicationId = "com.nimroddayan.clipit"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.4.0"
         multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -41,9 +41,15 @@ android {
         compose = true
     }
     testOptions {
+        // Robolectric tests need the merged resources and manifest.
+        unitTests.isIncludeAndroidResources = true
         // android.util.Log and friends return defaults in JVM unit tests instead of throwing.
         unitTests.isReturnDefaultValues = true
     }
+
+    // The Room tests are plain AndroidX tests, so they also run on the JVM through Robolectric. Running
+    // them on a phone uninstalls the app afterwards, and its coupons with it.
+    sourceSets["test"].java.srcDir("src/androidTest/java")
 
     packaging {
         resources {
@@ -112,6 +118,12 @@ dependencies {
 
     // Test
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.junit)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

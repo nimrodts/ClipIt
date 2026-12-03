@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.common.api.ApiException
+import com.nimroddayan.clipit.data.BackupCheck
 import com.nimroddayan.clipit.data.DatabaseManager
 import com.nimroddayan.clipit.data.GoogleDriveManager
 import kotlinx.coroutines.launch
@@ -71,8 +75,14 @@ fun DatabaseSettingsScreen(
         var showResetConfirmationDialog by remember { mutableStateOf(false) }
         var showRestoreConfirmationDialog by remember { mutableStateOf(false) } // New confirmation
         var showImportSuccessDialog by remember { mutableStateOf(false) }
+        var importToConfirm by remember { mutableStateOf<BackupCheck.Valid?>(null) }
+        var showRevertConfirmationDialog by remember { mutableStateOf(false) }
+        var isFileBusy by remember { mutableStateOf(false) }
+        var replaceFailed by remember { mutableStateOf(false) }
+        val snackbarHostState = remember { SnackbarHostState() }
         val context = LocalContext.current
         val databaseManager = remember { DatabaseManager(context) }
+        val safetyCopyTime = remember { databaseManager.safetyCopyTime() }
 
         val scope = rememberCoroutineScope()
         val googleDriveManager = remember { GoogleDriveManager(context) }
@@ -137,22 +147,47 @@ fun DatabaseSettingsScreen(
                 rememberLauncherForActivityResult(
                         contract =
                                 ActivityResultContracts.CreateDocument("application/octet-stream"),
-                        onResult = { uri -> uri?.let { databaseManager.exportDatabase(it) } }
+                                        onResult = { uri ->
+                                                if (uri != null) {
+                                                        scope.launch {
+                                                                isFileBusy = true
+                                                                val exported = databaseManager.exportDatabase(uri)
+                                                                isFileBusy = false
+                                                                snackbarHostState.showSnackbar(
+                                                                                if (exported) "Backup file saved" else "Couldn’t save the backup file. Try another folder."
+                                                                )
+                                                        }
+                                                }
+                                        }
                 )
 
         val importLauncher =
                 rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.GetContent(),
                         onResult = { uri ->
-                                if (uri != null) {
-                                        if (databaseManager.importDatabase(uri)) {
-                                                showImportSuccessDialog = true
-                                        }
-                                }
+                                                if (uri != null) {
+                                                        scope.launch {
+                                                                isFileBusy = true
+                                                                val check = databaseManager.stageImport(uri)
+                                                                isFileBusy = false
+                                                                when (check) {
+                                                                        is BackupCheck.Valid -> importToConfirm = check
+                                                                        BackupCheck.NotABackup ->
+                                                                                        snackbarHostState.showSnackbar("That isn’t a ClipIt backup. Nothing was changed.")
+                                                                        BackupCheck.TooOld ->
+                                                                                        snackbarHostState.showSnackbar("That backup is too old to open. Nothing was changed.")
+                                                                        BackupCheck.TooNew ->
+                                                                                        snackbarHostState.showSnackbar(
+                                                                                                        "That backup is from a newer ClipIt. Update the app first. Nothing was changed."
+                                                                                        )
+                                                                }
+                                                        }
+                                                }
                         }
                 )
 
         Scaffold(
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                         TopAppBar(
                                 title = { Text("Database Settings") },
@@ -492,7 +527,8 @@ fun DatabaseSettingsScreen(
                                                 SettingsItem(
                                                         icon = Icons.Filled.ArrowUpward,
                                                         title = "Import Database",
-                                                        onClick = { importLauncher.launch("*/*") }
+                                                        enabled = !isFileBusy,
+                                                                onClick = { importLauncher.launch("*/*") }
                                                 )
                                                 HorizontalDivider(
                                                         modifier = Modifier.padding(start = 56.dp),
@@ -504,7 +540,8 @@ fun DatabaseSettingsScreen(
                                                 )
                                                 SettingsItem(
                                                         icon = Icons.Filled.ArrowDownward,
-                                                        title = "Export Database",
+                                                                title = "Export Database",
+                                                                enabled = !isFileBusy,
                                                         onClick = {
                                                                 exportLauncher.launch(
                                                                         "coupon_database.db"
@@ -519,8 +556,20 @@ fun DatabaseSettingsScreen(
                                                                         alpha = 0.5f
                                                                 )
                                                 )
+                                                if (safetyCopyTime != null) {
+                                                        SettingsItem(
+                                                                        icon = Icons.Filled.Restore,
+                                                                        title = "Go back to before the last import",
+                                                                        enabled = !isFileBusy,
+                                                                        onClick = { showRevertConfirmationDialog = true }
+                                                        )
+                                                        HorizontalDivider(
+                                                                        modifier = Modifier.padding(start = 56.dp),
+                                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                                        )
+                                                }
                                                 SettingsItem(
-                                                        icon = Icons.Filled.Delete,
+                                                                icon = Icons.Filled.Delete,
                                                         title = "Reset Database",
                                                         onClick = {
                                                                 showResetConfirmationDialog = true
@@ -561,9 +610,12 @@ fun DatabaseSettingsScreen(
                                                                 )
                                                         ) {
                                                                 showImportSuccessDialog = true
+                                                        } else if (databaseManager.needsRestart) {
+                                                                replaceFailed = true
+                                                                showImportSuccessDialog = true
                                                         } else {
                                                                 statusMessage =
-                                                                        "Database replacement failed"
+                                                                        "That backup can’t be used. Nothing was changed."
                                                         }
                                                 } else {
                                                         statusMessage = "No backup found in Drive"
@@ -579,7 +631,55 @@ fun DatabaseSettingsScreen(
                         onDismiss = { showRestoreConfirmationDialog = false },
                         title = "Restore Backup?",
                         message =
-                                "This will overwrite your current data with the version from Google Drive. This action cannot be undone."
+                                "This replaces your current data with the version from Google Drive. Your current data is kept, so you can go back to it from this screen.",
+                                confirmLabel = "Restore"
+                )
+        }
+
+        fun replaceData(replace: suspend () -> Boolean) {
+                scope.launch {
+                        isFileBusy = true
+                        val replaced = replace()
+                        isFileBusy = false
+                        if (replaced || databaseManager.needsRestart) {
+                                replaceFailed = !replaced
+                                showImportSuccessDialog = true
+                        }
+                        else snackbarHostState.showSnackbar("Couldn’t replace your data. Nothing was changed.")
+                }
+        }
+
+        importToConfirm?.let { backup ->
+                ConfirmationDialog(
+                                onConfirm = {
+                                        importToConfirm = null
+                                        replaceData { databaseManager.replaceWithStagedImport() }
+                                },
+                                onDismiss = {
+                                        // Also called after confirming, when the file is still needed.
+                                        if (importToConfirm != null) databaseManager.discardStagedImport()
+                                        importToConfirm = null
+                                },
+                                title = "Replace your data?",
+                                message =
+                                                "This backup has ${backup.active} active and ${backup.archived} archived coupons. They replace " +
+                                                                "everything in the app now. Your current data is kept, so you can go back to it from this screen.",
+                                confirmLabel = "Replace"
+                )
+        }
+
+        if (showRevertConfirmationDialog) {
+                ConfirmationDialog(
+                                onConfirm = {
+                                        showRevertConfirmationDialog = false
+                                        replaceData { databaseManager.restoreSafetyCopy() }
+                                },
+                                onDismiss = { showRevertConfirmationDialog = false },
+                                title = "Go back?",
+                                message =
+                                                "This brings back your data from ${safetyCopyTime?.let { dateFormat.format(java.util.Date(it)) }}, before " +
+                                                                "the last import or restore. Your current data is kept in its place.",
+                                confirmLabel = "Go back"
                 )
         }
 
@@ -602,9 +702,10 @@ fun DatabaseSettingsScreen(
                 ConfirmationDialog(
                         onConfirm = { restartApp(context) },
                         onDismiss = { restartApp(context) },
-                        title = "Success",
-                        message =
-                                "The database has been successfully updated. The app will now reload."
+                                title = if (replaceFailed) "Your data wasn’t replaced" else "Data replaced",
+                                message = "ClipIt will now reload.",
+                                confirmLabel = "OK",
+                                dismissLabel = null
                 )
         }
 
@@ -673,11 +774,12 @@ private fun restartApp(context: Context) {
 @Composable
 private fun SettingsItem(
         icon: ImageVector,
-        title: String,
-        onClick: () -> Unit,
+                title: String,
+                enabled: Boolean = true,
+                onClick: () -> Unit,
 ) {
         Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
         ) {
                 Icon(

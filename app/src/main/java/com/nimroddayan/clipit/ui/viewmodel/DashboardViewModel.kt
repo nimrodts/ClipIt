@@ -31,11 +31,6 @@ class DashboardViewModel(db: AppDatabase, userPreferencesRepository: UserPrefere
                                 initialValue = "₪"
                         )
 
-        val totalBalance: StateFlow<Double> =
-                couponDao
-                        .getTotalBalance()
-                        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), 0.0)
-
         val totalSpent: StateFlow<Double> =
                 couponDao
                         .getTotalSpent()

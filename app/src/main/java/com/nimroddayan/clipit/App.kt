@@ -388,30 +388,7 @@ fun MainScaffold(
                         AddCouponDialog(
                                 categoryViewModel = categoryViewModel,
                                 couponViewModel = couponViewModel,
-                                onAddCoupon = {
-                                        name,
-                                        value,
-                                        expiration,
-                                        categoryId,
-                                        redeemCode,
-                                        redemptionUrl,
-                                        creationMessage,
-                                        isOneTime,
-                                        onSuccess ->
-                                        val newCoupon =
-                                                Coupon(
-                                                        name = name,
-                                                        currentValue = value,
-                                                        initialValue = value,
-                                                        expirationDate = expiration,
-                                                        categoryId = categoryId,
-                                                        redeemCode = redeemCode,
-                                                        redemptionUrl = redemptionUrl,
-                                                        creationMessage = creationMessage,
-                                                        isOneTime = isOneTime,
-                                                )
-                                        couponViewModel.insert(newCoupon, onSuccess)
-                                },
+                                onAddCoupon = { coupon, onSuccess -> couponViewModel.insert(coupon, onSuccess) },
                                 onDismiss = { showAddCouponDialog = false },
                                 onAddCategory = {
                                         showAddCouponDialog = false

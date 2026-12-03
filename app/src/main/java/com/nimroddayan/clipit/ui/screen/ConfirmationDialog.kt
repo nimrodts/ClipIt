@@ -10,7 +10,10 @@ fun ConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     title: String,
-    message: String
+    message: String,
+    confirmLabel: String = "Confirm",
+    /** Null when there is nothing to go back to. */
+    dismissLabel: String? = "Cancel",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -21,13 +24,11 @@ fun ConfirmationDialog(
                 onConfirm()
                 onDismiss()
             }) {
-                Text("Confirm")
+                Text(confirmLabel)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+        dismissButton = dismissLabel?.let { label ->
+            { TextButton(onClick = onDismiss) { Text(label) } }
         }
     )
 }

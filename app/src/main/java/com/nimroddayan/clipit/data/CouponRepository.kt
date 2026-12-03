@@ -2,9 +2,12 @@
 
 import com.nimroddayan.clipit.data.db.CouponDao
 import com.nimroddayan.clipit.data.db.CouponHistoryDao
+import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.CouponHistory
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -14,6 +17,8 @@ class CouponRepository(
 ) {
     val allCoupons: Flow<List<Coupon>> = couponDao.getAll()
     val archivedCoupons: Flow<List<Coupon>> = couponDao.getArchived()
+    val archiveDates: Flow<Map<Long, ArchiveDates>> =
+            couponHistoryDao.getArchiveDates().map { dates -> dates.associateBy { it.couponId } }
 
     suspend fun getCouponById(couponId: Long): Coupon? {
         return couponDao.getCouponById(couponId)
@@ -41,7 +46,7 @@ class CouponRepository(
         val history =
                 CouponHistory(
                         couponId = id,
-                        action = "Coupon Created",
+                        action = HistoryAction.CREATED,
                         changeSummary =
                                 "Coupon created with initial value of ${coupon.initialValue}",
                         couponState = couponState,
@@ -54,27 +59,16 @@ class CouponRepository(
         val oldCoupon = couponDao.getCouponById(coupon.id)
         if (oldCoupon != null) {
             val changeSummary = generateChangeSummary(oldCoupon, coupon)
-            val couponState = Json.encodeToString(oldCoupon)
-            val history =
-                    CouponHistory(
-                            couponId = coupon.id,
-                            action = "Coupon Edited",
-                            changeSummary = changeSummary,
-                            couponState = couponState,
-                    )
-            couponHistoryDao.insert(history)
-
-            // If the value was reduced, add a separate history entry for analytics
-            if (oldCoupon.currentValue > coupon.currentValue) {
-                val amountSpent = oldCoupon.currentValue - coupon.currentValue
-                val useHistory =
+            // An edit is a correction. Money spent is recorded only by [use].
+            if (changeSummary != HistoryAction.NO_CHANGES) {
+                couponHistoryDao.insert(
                         CouponHistory(
                                 couponId = coupon.id,
-                                action = "Coupon Used",
-                                changeSummary = amountSpent.toString(),
-                                couponState = couponState
+                                action = HistoryAction.EDITED,
+                                changeSummary = changeSummary,
+                                couponState = Json.encodeToString(oldCoupon),
                         )
-                couponHistoryDao.insert(useHistory)
+                )
             }
         }
         couponDao.update(coupon)
@@ -89,7 +83,7 @@ class CouponRepository(
         val history =
                 CouponHistory(
                         couponId = coupon.id,
-                        action = "Coupon Archived",
+                        action = HistoryAction.ARCHIVED,
                         changeSummary = "Coupon has been archived",
                         couponState = couponState,
                 )
@@ -103,7 +97,7 @@ class CouponRepository(
         val history =
                 CouponHistory(
                         couponId = coupon.id,
-                        action = "Coupon Unarchived",
+                        action = HistoryAction.UNARCHIVED,
                         changeSummary = "Coupon has been unarchived",
                         couponState = couponState,
                 )
@@ -126,7 +120,7 @@ class CouponRepository(
         val useHistory =
                 CouponHistory(
                         couponId = coupon.id,
-                        action = "Coupon Used",
+                        action = HistoryAction.USED,
                         changeSummary = amount.toString(),
                         couponState = couponState,
                 )
@@ -137,8 +131,8 @@ class CouponRepository(
             val archiveHistory =
                     CouponHistory(
                             couponId = coupon.id,
-                            action = "Coupon Archived",
-                            changeSummary = "Coupon automatically archived after being fully used.",
+                            action = HistoryAction.ARCHIVED,
+                            changeSummary = HistoryAction.AUTO_ARCHIVED,
                             couponState = archiveState,
                     )
             couponHistoryDao.insert(archiveHistory)
@@ -156,21 +150,15 @@ class CouponRepository(
         couponHistoryDao.deleteSince(snapshot.id, since)
     }
 
+    /** Reverses one history entry and keeps everything after it. The entry stays, marked as undone. */
     suspend fun undo(operation: CouponHistory) {
-        if (operation.action == "Coupon Used") {
-            val usedAmount = operation.changeSummary.toDoubleOrNull() ?: 0.0
-            val coupon = couponDao.getCouponById(operation.couponId)
-            if (coupon != null) {
-                val restoredCoupon = coupon.copy(currentValue = coupon.currentValue + usedAmount)
-                couponDao.update(restoredCoupon)
-            }
-        } else {
-            operation.couponState?.let { couponState ->
-                val coupon = Json.decodeFromString<Coupon>(couponState)
-                couponDao.update(coupon)
-            }
-        }
-        couponHistoryDao.delete(operation)
+        val coupon = couponDao.getCouponById(operation.couponId) ?: return
+        val history = couponHistoryDao.getHistoryForCoupon(operation.couponId).first()
+        // Read again, so a second tap on an entry that is already undone does nothing.
+        val entry = history.find { it.id == operation.id } ?: return
+        val plan = HistoryUndo.plan(entry, coupon, history) ?: return
+        couponDao.update(plan.coupon)
+        couponHistoryDao.update(plan.undoneEntries.map { it.copy(action = HistoryAction.UNDONE_PREFIX + it.action) })
     }
 
     private fun generateChangeSummary(oldCoupon: Coupon, newCoupon: Coupon): String {
@@ -192,7 +180,16 @@ class CouponRepository(
         if (oldCoupon.redeemCode != newCoupon.redeemCode) {
             changes.add("Redeem code changed")
         }
-        return if (changes.isEmpty()) "No changes" else changes.joinToString(", ")
+        if (oldCoupon.redemptionUrl != newCoupon.redemptionUrl) {
+            changes.add("Redemption link changed")
+        }
+        if (oldCoupon.initialValue != newCoupon.initialValue) {
+            changes.add("Initial value changed from ${oldCoupon.initialValue} to ${newCoupon.initialValue}")
+        }
+        if (oldCoupon.isOneTime != newCoupon.isOneTime) {
+            changes.add(if (newCoupon.isOneTime) "Changed to single use" else "No longer single use")
+        }
+        return if (changes.isEmpty()) HistoryAction.NO_CHANGES else changes.joinToString(", ")
     }
 
     val pendingCoupons: Flow<List<Coupon>> = couponDao.getPendingCoupons()

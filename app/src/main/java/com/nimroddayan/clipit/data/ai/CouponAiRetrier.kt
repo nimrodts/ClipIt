@@ -32,7 +32,6 @@ sealed interface RetryOutcome {
 class CouponAiRetrier(
     private val parse: suspend (String) -> ParsedCoupon,
     private val store: PendingCouponStore,
-    private val now: () -> Long = System::currentTimeMillis,
 ) {
 
     suspend fun retryInBackground(couponId: Long, isLastAttempt: Boolean): RetryOutcome =
@@ -51,7 +50,7 @@ class CouponAiRetrier(
         val parsed = parse(sms)
         val error = parsed.error
         if (error == null) {
-            val updated = PendingCouponBuilder.build(parsed, coupon.sourceSender ?: coupon.name, sms, now())
+            val updated = PendingCouponBuilder.build(parsed, coupon.sourceSender ?: coupon.name, sms)
                 .copy(id = coupon.id, categoryId = coupon.categoryId ?: parsed.categoryId)
             val owner = updated.redeemCode?.takeIf { it.isNotBlank() }?.let { store.findByRedeemCode(it) }
             if (owner != null && owner.id != coupon.id) {

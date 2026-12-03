@@ -30,6 +30,11 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import com.nimroddayan.clipit.data.model.realRedeemCode
+import com.nimroddayan.clipit.ui.theme.tabular
+import com.nimroddayan.clipit.util.formatMoney
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +82,7 @@ import kotlinx.coroutines.withContext
 
 /** What a coupon can be redeemed with: its code if it has one, otherwise its link. */
 fun Coupon.redeemValue(): String? =
-        redeemCode?.takeIf { it.isNotBlank() } ?: redemptionUrl?.takeIf { it.isNotBlank() }
+        realRedeemCode ?: redemptionUrl?.takeIf { it.isNotBlank() }
 
 /**
  * The scannable redeem pass: QR code, CODE_128 barcode (for codes short enough to stay readable)
@@ -91,10 +96,13 @@ fun RedeemPass(
         coupon: Coupon,
         category: Category?,
         originInWindow: Offset?,
+        currencySymbol: String,
+        onUse: () -> Unit,
+        onRedeem: () -> Unit,
         onDismiss: () -> Unit,
 ) {
     val value = coupon.redeemValue() ?: return
-    val isLink = coupon.redeemCode.isNullOrBlank()
+    val isLink = coupon.realRedeemCode == null
     val context = LocalContext.current
 
     // Raise brightness for scanning; restore on close. Uses the activity window, so it lives outside the Dialog.
@@ -129,23 +137,24 @@ fun RedeemPass(
     var center by remember { mutableStateOf<Offset?>(null) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { progress.animateTo(1f, Motion.momentum(0.34f)) }
-    fun close() {
+    fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
         scope.launch {
             progress.animateTo(0f, Motion.standard(0.3f))
             onDismiss()
+            then()
         }
     }
 
     Dialog(
-            onDismissRequest = ::close,
+            onDismissRequest = { close() },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Box(
                 Modifier.fillMaxSize()
                         .onGloballyPositioned { center = it.boundsInWindow().center }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = ::close)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = { close() })
                         .systemBarsPadding()
                         .padding(20.dp),
                 contentAlignment = Alignment.Center
@@ -189,16 +198,21 @@ fun RedeemPass(
                             color = ext.passInkSecondary,
                             modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = ::close) {
+                    TextButton(onClick = { close() }) {
                         Text("Done", color = Accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Text(
-                        coupon.name,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 21.sp),
-                        color = ext.passInk,
-                        modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val nameStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 21.sp)
+                    Text(coupon.name, style = nameStyle, color = ext.passInk, modifier = Modifier.weight(1f))
+                    if (!coupon.isOneTime) {
+                        Text(formatMoney(coupon.currentValue, currencySymbol), style = nameStyle.tabular, color = ext.passInk)
+                    }
+                }
                 ScanImage(qr, contentDescription = "QR code", modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f))
                 if (barcode != null || (!isLink && sanitized.length <= 40)) {
                     ScanImage(barcode, contentDescription = "Barcode", modifier = Modifier.fillMaxWidth().height(64.dp), scale = ContentScale.FillBounds)
@@ -224,12 +238,22 @@ fun RedeemPass(
                         haptics.confirm()
                     }
                     if (!coupon.redemptionUrl.isNullOrBlank()) {
+                        var failed by remember { mutableStateOf(false) }
                         PassButton(
-                                label = "Open link",
+                                label = if (failed) "Can’t open link" else "Open link",
                                 icon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp)) },
                                 modifier = Modifier.weight(1f)
-                        ) { uriHandler.openUri(coupon.redemptionUrl) }
+                        ) { failed = !uriHandler.openLink(coupon.redemptionUrl) }
                     }
+                }
+                // Right after scanning is when the amount is known, so recording it starts here.
+                if (coupon.isOneTime) {
+                    PassPrimaryButton("Mark as redeemed") {
+                        haptics.confirm()
+                        close(then = onRedeem)
+                    }
+                } else if (coupon.currentValue > 0) {
+                    PassPrimaryButton("Record amount used") { close(then = onUse) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.LightMode, null, tint = ext.passInkSecondary, modifier = Modifier.size(14.dp))
@@ -272,6 +296,21 @@ private fun PassButton(
             Text(label, style = MaterialTheme.typography.labelLarge, color = color)
         }
     }
+}
+
+/** Green on the pass's white in both themes, unlike [PrimaryButton], which follows the theme. */
+@Composable
+private fun PassPrimaryButton(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+            Modifier.pressScale(interaction)
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Accent)
+                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+    ) { Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 17.sp), color = Color.White) }
 }
 
 @Composable

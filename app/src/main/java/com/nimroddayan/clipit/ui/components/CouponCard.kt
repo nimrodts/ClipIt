@@ -207,6 +207,11 @@ fun CouponCardContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+          Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  modifier = Modifier.weight(1f)
+          ) {
             CategoryDot(categoryColor(category?.colorHex))
             Text(
                     category?.name ?: "Uncategorized",
@@ -224,8 +229,8 @@ fun CouponCardContent(
                     fontWeight = if (expiry.urgency == ExpiryUrgency.Normal) FontWeight.Normal else FontWeight.Medium,
                     maxLines = 1
             )
+          }
             if (!coupon.isOneTime) {
-                Spacer(Modifier.weight(1f))
                 Text(
                         "of ${formatMoneyShort(coupon.initialValue, currencySymbol)}",
                         style = MaterialTheme.typography.bodySmall.tabular,

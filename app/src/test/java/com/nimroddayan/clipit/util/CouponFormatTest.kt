@@ -1,5 +1,7 @@
 package com.nimroddayan.clipit.util
 
+import com.nimroddayan.clipit.data.model.ArchiveDates
+import com.nimroddayan.clipit.data.model.Coupon
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -51,14 +53,15 @@ class CouponFormatTest {
 
     @Test
     fun `beyond thirty days shows the date`() {
-        val result = label(LocalDate.of(2027, 3, 14))
-        assertEquals("Until 14 Mar", result.text)
+        val result = label(LocalDate.of(2026, 12, 14))
+        assertEquals("Until 14 Dec", result.text)
         assertEquals(ExpiryUrgency.Normal, result.urgency)
     }
 
     @Test
-    fun `beyond thirty days in another year still shows day and month`() {
-        assertEquals("Until 2 Jan", label(LocalDate.of(2027, 1, 2)).text)
+    fun `a date in another year says which year`() {
+        assertEquals("Until 2 Jan 2027", label(LocalDate.of(2027, 1, 2)).text)
+        assertEquals("Until 30 Oct 2031", label(LocalDate.of(2031, 10, 30)).text)
     }
 
     @Test
@@ -106,7 +109,44 @@ class CouponFormatTest {
     }
 
     @Test
+    fun `parse amount accepts currency signs, spaces and grouping`() {
+        assertEquals(50.0, parseAmount("₪50")!!, 0.0001)
+        assertEquals(12.5, parseAmount(" 12,50 ₪ ")!!, 0.0001)
+        assertEquals(1234.0, parseAmount("1,234")!!, 0.0001)
+        assertEquals(1234.5, parseAmount("1,234.50")!!, 0.0001)
+        assertEquals(1234.5, parseAmount("1.234,50")!!, 0.0001)
+        assertEquals(1234567.0, parseAmount("1,234,567")!!, 0.0001)
+    }
+
+    @Test
+    fun `plain amounts can be parsed back`() {
+        listOf(300.0, 35.9, 0.0, 1234.0, 12.25).forEach { assertEquals(it, parseAmount(formatPlain(it))!!, 0.0001) }
+    }
+
+    @Test
+    fun `archived coupon says when it was used up or put away, never its expiry`() {
+        val used = LocalDate.of(2026, 11, 22).atTime(17, 30).atZone(zone).toInstant().toEpochMilli()
+        val archived = LocalDate.of(2026, 11, 25).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val coupon =
+                Coupon(name = "A", currentValue = 0.0, initialValue = 10.0, expirationDate = expiresOn(LocalDate.of(2031, 1, 1)), categoryId = null, isArchived = true)
+        val dates = ArchiveDates(1, used, archived)
+        assertEquals("Used 22 Nov 2026", archiveDateLabel(coupon, dates, zone, Locale.US))
+        assertEquals("Archived 25 Nov 2026", archiveDateLabel(coupon.copy(currentValue = 4.0), dates, zone, Locale.US))
+        assertEquals("Archived", archiveDateLabel(coupon, null, zone, Locale.US))
+    }
+
+    @Test
+    fun `undo message says what will change`() {
+        val before = Coupon(name = "A", currentValue = 0.0, initialValue = 300.0, expirationDate = 1L, categoryId = null, isArchived = true)
+        assertEquals(
+                "The balance goes from ₪0.00 to ₪112.00. The coupon goes back to your list. Everything after this change is kept.",
+                undoMessage(before, before.copy(currentValue = 112.0, isArchived = false), "₪", Locale.US)
+        )
+    }
+
+    @Test
     fun `parse amount rejects blank and non numbers`() {
+        assertEquals(null, parseAmount("50 off"))
         assertEquals(null, parseAmount(""))
         assertEquals(null, parseAmount("abc"))
     }
