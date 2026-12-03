@@ -2,9 +2,11 @@ package com.nimroddayan.clipit.ui
 
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,7 +19,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.nimroddayan.clipit.CouponApplication
+import com.nimroddayan.clipit.data.CouponRepository
 import com.nimroddayan.clipit.data.UserPreferencesRepository
+import com.nimroddayan.clipit.data.db.CouponHistoryDao
 import com.nimroddayan.clipit.data.db.AppDatabase
 import com.nimroddayan.clipit.data.gemini.DetectionMode
 import com.nimroddayan.clipit.data.gemini.GeminiApiKeyRepository
@@ -36,7 +40,11 @@ import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
 import com.nimroddayan.clipit.ui.viewmodel.SettingsViewModel
 import com.nimroddayan.clipit.ui.viewmodel.ViewModelFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -175,6 +183,38 @@ class SettingsScreensTest {
         assertEquals(1, app.database.categoryDao().getAll().first().size)
         rule.onNodeWithText("Tap again to delete permanently").activate()
         eventually { runBlocking { app.database.categoryDao().getAll().first().isEmpty() } }
+    }
+
+    @Test
+    fun `the archive appears once, already in order`() = runBlocking {
+        val repository = app.couponRepository
+        val names = (1..6).map { "Card $it" }
+        for (name in names) {
+            val id = repository.insert(Coupon(name = name, currentValue = 100.0, initialValue = 100.0, expirationDate = 1L, categoryId = null))
+            repository.archive(repository.getCouponById(id)!!)
+            Thread.sleep(5) // each archived strictly after the one before
+        }
+        val seen = mutableSetOf<List<String>>()
+        rule.mainClock.autoAdvance = false
+        // The dates arrive well after the coupons, as they can on a phone.
+        val history = app.database.couponHistoryDao()
+        val slowHistory =
+                object : CouponHistoryDao by history {
+                    override fun getArchiveDates() = history.getArchiveDates().onStart { delay(150) }.flowOn(Dispatchers.IO)
+                }
+        val slowRepository = CouponRepository(app.database.couponDao(), slowHistory)
+        rule.setContent { ClipItTheme { ArchivedCouponsScreen(app, {}, {}, slowRepository) } }
+        // Look at every frame, not only at where the list ends up.
+        repeat(150) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeByFrame()
+            Thread.sleep(2)
+            val rows = rule.onAllNodes(hasText("Card", substring = true)).fetchSemanticsNodes()
+            if (rows.isNotEmpty()) {
+                seen += rows.sortedBy { it.positionInRoot.y }.map { row -> row.config[SemanticsProperties.Text].first { it.text.startsWith("Card") }.text }
+            }
+        }
+        assertEquals(setOf(names.reversed()), seen)
     }
 
     @Test
