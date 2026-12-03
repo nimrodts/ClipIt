@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -296,10 +297,10 @@ fun CouponSheetBody(
                 var expanded by rememberSaveable(coupon.id) { mutableStateOf(false) }
                 GroupRow(onClick = { expanded = !expanded }) {
                     Icon(Icons.Outlined.Sms, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Original message", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("Original message", style = MaterialTheme.typography.bodyLarge)
                     coupon.sourceSender?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                     }
                 }
                 AnimatedVisibility(expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {

@@ -20,7 +20,7 @@ interface CouponHistoryDao {
     @Query("SELECT * FROM coupon_history") fun getAll(): Flow<List<CouponHistory>>
 
     @Query(
-            "SELECT strftime('%Y-%m', ch.timestamp / 1000, 'unixepoch') as month, SUM(CAST(ch.changeSummary AS REAL)) as totalSpent FROM coupon_history ch JOIN Coupon c ON ch.couponId = c.id WHERE ch.action = 'Coupon Used' AND c.isOneTime = 0 GROUP BY month ORDER BY month DESC"
+            "SELECT strftime('%Y-%m', ch.timestamp / 1000, 'unixepoch', 'localtime') as month, SUM(CAST(ch.changeSummary AS REAL)) as totalSpent FROM coupon_history ch JOIN Coupon c ON ch.couponId = c.id WHERE ch.action = 'Coupon Used' AND c.isOneTime = 0 GROUP BY month ORDER BY month DESC"
     )
     fun getSpendingByMonth(): Flow<List<MonthlySpending>>
 

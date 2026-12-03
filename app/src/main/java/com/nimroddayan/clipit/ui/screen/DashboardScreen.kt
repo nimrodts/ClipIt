@@ -31,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +64,7 @@ import com.nimroddayan.clipit.ui.components.expiryColor
 import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.ui.theme.tabular
 import com.nimroddayan.clipit.ui.viewmodel.DashboardViewModel
+import com.nimroddayan.clipit.util.couponCounts
 import com.nimroddayan.clipit.util.expiryLabel
 import com.nimroddayan.clipit.util.formatMoney
 import com.nimroddayan.clipit.util.formatMoneyShort
@@ -127,8 +127,7 @@ fun DashboardScreen(
                         Text("AVAILABLE TO SPEND", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(formatMoney(totalBalance, currencySymbol), style = MaterialTheme.typography.displayLarge)
                         Text(
-                                "$giftCards gift card${if (giftCards == 1) "" else "s"} and $singles single-use voucher${if (singles == 1) "" else "s"} · " +
-                                        "${formatMoney(totalSpent, currencySymbol)} spent so far",
+                                "${couponCounts(giftCards, singles)} · ${formatMoney(totalSpent, currencySymbol)} spent so far",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

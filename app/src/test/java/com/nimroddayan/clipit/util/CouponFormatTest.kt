@@ -159,6 +159,14 @@ class CouponFormatTest {
     }
 
     @Test
+    fun `coupon counts leave out what there is none of`() {
+        assertEquals("3 gift cards", couponCounts(3, 0))
+        assertEquals("1 single-use voucher", couponCounts(0, 1))
+        assertEquals("1 gift card and 2 single-use vouchers", couponCounts(1, 2))
+        assertEquals("No coupons", couponCounts(0, 0))
+    }
+
+    @Test
     fun `undo message says what will change`() {
         val before = Coupon(name = "A", currentValue = 0.0, initialValue = 300.0, expirationDate = 1L, categoryId = null, isArchived = true)
         assertEquals(

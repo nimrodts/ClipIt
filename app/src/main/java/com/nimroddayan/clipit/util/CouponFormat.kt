@@ -82,6 +82,17 @@ fun historyTitle(entry: CouponHistory, symbol: String, locale: Locale = Locale.g
     return if (entry.isUndone) "Undone: " + title.replaceFirstChar { it.lowercase(locale) } else title
 }
 
+/** "3 gift cards and 1 single-use voucher"; a kind there is none of is left out. */
+fun couponCounts(giftCards: Int, singleUse: Int): String {
+    fun count(n: Int, what: String) = "$n $what${if (n == 1) "" else "s"}"
+    return when {
+        giftCards == 0 && singleUse == 0 -> "No coupons"
+        singleUse == 0 -> count(giftCards, "gift card")
+        giftCards == 0 -> count(singleUse, "single-use voucher")
+        else -> "${count(giftCards, "gift card")} and ${count(singleUse, "single-use voucher")}"
+    }
+}
+
 /** When an archived coupon was finished: used up, or put away with money left. */
 fun archiveDateLabel(
         coupon: Coupon,

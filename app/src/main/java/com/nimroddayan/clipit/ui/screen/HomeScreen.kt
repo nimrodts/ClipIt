@@ -570,7 +570,12 @@ fun HomeScreen(
                     if (ready) item(key = "list-caption") {
                         SectionCaption(
                                 sortOption.caption(),
-                                trailing = if (coupons.isEmpty()) null else "${filteredCoupons.size} of ${coupons.size}",
+                                trailing =
+                                        when {
+                                            coupons.isEmpty() -> null
+                                            filteredCoupons.size == coupons.size -> "${coupons.size}"
+                                            else -> "${filteredCoupons.size} of ${coupons.size}"
+                                        },
                                 modifier =
                                         itemMotion()
                                                 .entrance(firstShow, listCaptionOrder)

@@ -60,11 +60,11 @@ The app maintains an immutable timeline of every action performed on a coupon, s
 ### Configuring AI Features
 To use the AI parsing features, you need a Google Gemini API Key:
 1.  Get an API key from [Google AI Studio](https://aistudio.google.com/).
-2.  In the app, go to **Settings** -> **AI Settings**.
-3.  Enter your API Key and tap **Save Key**.
+2.  In the app, go to **Settings** -> **AI coupon detection**.
+3.  Paste your key and tap **Save**.
 
 ### Configuring Backups
-1.  Go to **Settings** -> **Database Settings**.
+1.  Go to **Settings** -> **Backup & database**.
 2.  Tap "Connect Google Drive" and assign your google account.
 3.  You can now upload and restore backups.
 

@@ -292,6 +292,28 @@ class CouponRepositoryTest {
     }
 
     @Test
+    fun update_refusesACodeAnotherCouponHas() = runTest {
+        repository.insert(createTestCoupon(name = "First", redeemCode = "SAME"))
+        val second = repository.insert(createTestCoupon(name = "Second", redeemCode = "OTHER"))
+
+        val result = runCatching { repository.update(couponDao.getCouponById(second)!!.copy(redeemCode = "SAME")) }
+
+        assertTrue(result.exceptionOrNull() is DuplicateRedeemCodeException)
+        assertEquals("OTHER", couponDao.getCouponById(second)!!.redeemCode)
+        assertEquals(1, couponHistoryDao.getHistoryForCoupon(second).first().size)
+    }
+
+    @Test
+    fun update_allowsOtherChangesToACouponThatAlreadySharesItsCode() = runTest {
+        couponDao.insertAll(createTestCoupon(name = "First", redeemCode = "SAME"), createTestCoupon(name = "Second", redeemCode = "SAME"))
+        val second = couponDao.getAll().first().first { it.name == "Second" }
+
+        repository.update(second.copy(name = "Renamed"))
+
+        assertEquals("Renamed", couponDao.getCouponById(second.id)!!.name)
+    }
+
+    @Test
     fun update_withoutChangesLeavesNoHistory() = runTest {
         repository.insert(createTestCoupon())
         val insertedCoupon = couponDao.getAll().first().first()

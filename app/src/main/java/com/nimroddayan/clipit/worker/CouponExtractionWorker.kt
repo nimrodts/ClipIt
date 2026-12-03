@@ -78,7 +78,7 @@ class CouponExtractionWorker(context: Context, params: WorkerParameters) :
                         CouponNotifier.show(
                                 context,
                                 "Coupon saved — AI failed",
-                                "From $sender. Open Pending Coupons to retry or edit."
+                                "From $sender. Open ClipIt to retry or fill it in."
                         )
                 coupon.needsDetails ->
                         CouponNotifier.show(

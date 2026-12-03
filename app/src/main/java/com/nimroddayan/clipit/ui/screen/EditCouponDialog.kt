@@ -2,6 +2,7 @@ package com.nimroddayan.clipit.ui.screen
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,9 @@ fun EditCouponDialog(
 ) {
     val categories by categoryViewModel.allCategories.collectAsState()
     val currencySymbol by couponViewModel.currencySymbol.collectAsState()
+    val saveError by couponViewModel.error.collectAsState()
+    // An error belongs to this form; it must not greet the user the next time one opens.
+    DisposableEffect(Unit) { onDispose { couponViewModel.clearError() } }
     var categoryId by remember { mutableStateOf(coupon.categoryId) }
     var form by remember {
         mutableStateOf(
@@ -55,11 +59,11 @@ fun EditCouponDialog(
                 onCategoryChange = { categoryId = it },
                 currencySymbol = currencySymbol
         )
-        form.error?.let { GroupNote(it, color = MaterialTheme.colorScheme.error) }
+        (form.error ?: saveError)?.let { GroupNote(it, color = MaterialTheme.colorScheme.error) }
         PrimaryButton(if (coupon.isPending) "Add coupon" else "Save", enabled = form.error == null) {
             form.applyTo(coupon)?.let {
-                couponViewModel.update(it.copy(categoryId = categoryId, isPending = false))
-                onDismiss()
+                couponViewModel.clearError()
+                couponViewModel.update(it.copy(categoryId = categoryId, isPending = false), onDismiss)
             }
         }
     }
