@@ -24,20 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.nimroddayan.clipit.CouponApplication
-import com.nimroddayan.clipit.data.CouponRepository
-import com.nimroddayan.clipit.data.UserPreferencesRepository
-import com.nimroddayan.clipit.data.gemini.GeminiApiKeyRepository
-import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.realRedeemCode
@@ -53,43 +45,21 @@ import com.nimroddayan.clipit.ui.components.pressScale
 import com.nimroddayan.clipit.ui.components.rememberHaptics
 import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
-import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModelFactory
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
-import com.nimroddayan.clipit.ui.viewmodel.ViewModelFactory
 import com.nimroddayan.clipit.util.archiveDateLabel
 
 @Composable
 fun ArchivedCouponsScreen(
-        app: CouponApplication,
+        couponViewModel: CouponViewModel,
+        categoryViewModel: CategoryViewModel,
         onNavigateUp: () -> Unit,
         onNavigateToHistory: (Long) -> Unit,
-        repository: CouponRepository = app.couponRepository,
 ) {
-    val context = LocalContext.current
-    val factory = remember {
-        ViewModelFactory(context, repository, GeminiApiKeyRepository(context), UserPreferencesRepository(context))
-    }
-    val couponViewModel: CouponViewModel = viewModel(factory = factory)
-    val categoryViewModel: CategoryViewModel = viewModel(factory = CategoryViewModelFactory(app.database))
-    val archived: List<Coupon>? by couponViewModel.archivedCoupons.collectAsState(initial = null)
-    val loadedDates: Map<Long, ArchiveDates>? by couponViewModel.archiveDates.collectAsState(initial = null)
+    val archive by couponViewModel.archive.collectAsState()
     val loadedCategories by categoryViewModel.loadedCategories.collectAsState()
-    val archiveDates = loadedDates.orEmpty()
     val categories = loadedCategories.orEmpty()
     val currencySymbol by couponViewModel.currencySymbol.collectAsState()
-
-    // The list is sorted by the dates, so it waits for them. Shown as each part arrived, the cards
-    // shuffled into place.
-    val ready = archived != null && loadedDates != null && loadedCategories != null
-    // Moving rows explains a change, such as a deleted coupon, so it starts after the first layout.
-    var animateItems by remember { mutableStateOf(false) }
-    LaunchedEffect(ready) {
-        if (ready) {
-            withFrameNanos {}
-            withFrameNanos {}
-            animateItems = true
-        }
-    }
+    val ready = archive != null && loadedCategories != null
 
     var openId by remember { mutableStateOf<Long?>(null) }
     var editing by remember { mutableStateOf<Coupon?>(null) }
@@ -103,10 +73,10 @@ fun ArchivedCouponsScreen(
     }
 
     fun categoryOf(coupon: Coupon) = categories.find { it.id == coupon.categoryId }
-    fun dateOf(coupon: Coupon) = archiveDateLabel(coupon, archiveDates[coupon.id])
+    fun dateOf(coupon: Coupon) = archiveDateLabel(coupon, archive?.dates?.get(coupon.id))
 
-    SubScreen("Archived coupons", onBack = onNavigateUp, snackbar = snackbar) {
-        val coupons = archived
+    SubScreen("Archived coupons", onBack = onNavigateUp, snackbar = snackbar, ready = ready) {
+        val coupons = archive?.coupons
         if (!ready || coupons == null) return@SubScreen
         if (coupons.isEmpty()) {
             item {
@@ -118,16 +88,15 @@ fun ArchivedCouponsScreen(
                 )
             }
         }
-        // Finished most recently first.
-        val sorted = coupons.sortedByDescending { c -> archiveDates[c.id]?.let { it.lastArchived ?: it.lastUsed } ?: 0L }
-        items(sorted, key = { it.id }) { coupon ->
-            ArchivedCard(coupon, categoryOf(coupon), currencySymbol, dateOf(coupon), if (animateItems) Modifier.animateItem() else Modifier) {
-                openId = coupon.id
-            }
+        items(coupons, key = { it.id }) { coupon ->
+            // Rows slide to a new place when one leaves. They don't fade in: every card counts as new when the
+            // screen opens, so the whole list went dark and came back while it was sliding in.
+            val rowMotion = Modifier.animateItem(fadeInSpec = null)
+            ArchivedCard(coupon, categoryOf(coupon), currencySymbol, dateOf(coupon), rowMotion) { openId = coupon.id }
         }
     }
 
-    archived?.find { it.id == openId }?.let { coupon ->
+    archive?.coupons?.find { it.id == openId }?.let { coupon ->
         ArchivedCouponSheet(
                 coupon = coupon,
                 category = categoryOf(coupon),

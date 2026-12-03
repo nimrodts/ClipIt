@@ -56,6 +56,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -194,7 +196,7 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                 popExitTransition = { PopExit }
                         ) {
                                 val categoryViewModel: CategoryViewModel =
-                                        viewModel(factory = CategoryViewModelFactory(app.database))
+                                        viewModel(navController.mainEntry(it), factory = CategoryViewModelFactory(app.database))
                                 CategoryManagementScreen(
                                         viewModel = categoryViewModel,
                                         onNavigateUp = { navController.popBackStack() }
@@ -207,8 +209,10 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                 popEnterTransition = { PopEnter },
                                 popExitTransition = { PopExit }
                         ) {
+                                val main = navController.mainEntry(it)
                                 ArchivedCouponsScreen(
-                                        app = app,
+                                        couponViewModel = viewModel(main, factory = viewModelFactory),
+                                        categoryViewModel = viewModel(main, factory = CategoryViewModelFactory(app.database)),
                                         onNavigateUp = { navController.popBackStack() },
                                         onNavigateToHistory = { couponId ->
                                                 navController.navigate("coupon_history/$couponId")
@@ -223,7 +227,7 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                 popExitTransition = { PopExit }
                         ) {
                                 val settingsViewModel: SettingsViewModel =
-                                        viewModel(factory = viewModelFactory)
+                                        viewModel(navController.mainEntry(it), factory = viewModelFactory)
                                 AiSettingsScreen(
                                         viewModel = settingsViewModel,
                                         onNavigateUp = { navController.popBackStack() }
@@ -237,7 +241,7 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                 popExitTransition = { PopExit }
                         ) {
                                 val settingsViewModel: SettingsViewModel =
-                                        viewModel(factory = viewModelFactory)
+                                        viewModel(navController.mainEntry(it), factory = viewModelFactory)
                                 com.nimroddayan.clipit.ui.screen.WhitelistManagementScreen(
                                         viewModel = settingsViewModel,
                                         onNavigateUp = { navController.popBackStack() }
@@ -283,6 +287,14 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                 }
         }
 }
+
+/**
+ * The main screen's place in the back stack. Screens opened from it use its view models, whose data is
+ * already loaded, instead of starting empty with their own.
+ */
+@Composable
+private fun NavController.mainEntry(current: NavBackStackEntry): NavBackStackEntry =
+        remember(current) { getBackStackEntry("main") }
 
 private fun restartApp(context: Context) {
         val intent = Intent(context, MainActivity::class.java)

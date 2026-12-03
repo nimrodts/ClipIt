@@ -1,5 +1,7 @@
 package com.nimroddayan.clipit.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -24,14 +26,22 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nimroddayan.clipit.ui.motion.Motion
 import com.nimroddayan.clipit.ui.theme.extendedColors
 
-/** The frame of every screen behind a tab: a title with a way back, over one scrolling column of groups. */
+/**
+ * The frame of every screen behind a tab: a title with a way back, over one scrolling column of groups.
+ *
+ * @param ready false while the content is still loading. Content that was ready when the screen opened
+ *   slides in with it; content that comes later fades in, so it never pops into place.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubScreen(
@@ -39,8 +49,12 @@ fun SubScreen(
         onBack: () -> Unit,
         actions: @Composable RowScope.() -> Unit = {},
         snackbar: SnackbarHostState = remember { SnackbarHostState() },
+        ready: Boolean = true,
         content: LazyListScope.() -> Unit,
 ) {
+    val readyAtOpen = remember { ready }
+    val contentAlpha by
+            animateFloatAsState(if (ready) 1f else 0f, if (readyAtOpen) snap() else Motion.quick(), label = "subScreenContent")
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -65,7 +79,7 @@ fun SubScreen(
             }
     ) { padding ->
         LazyColumn(
-                modifier = Modifier.fillMaxSize().imePadding(),
+                modifier = Modifier.fillMaxSize().imePadding().graphicsLayer { alpha = contentAlpha },
                 contentPadding =
                         PaddingValues(
                                 start = 16.dp,

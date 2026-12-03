@@ -14,12 +14,13 @@ class CategoryViewModel(private val db: AppDatabase) : ViewModel() {
     private val categoryDao = db.categoryDao()
     private val couponDao = db.couponDao()
 
+    // Kept loaded, so a screen that opens with categories never starts empty.
     val allCategories: StateFlow<List<Category>> = categoryDao.getAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Like [allCategories], but null until the database has answered: "loading" vs "none". */
     val loadedCategories: StateFlow<List<Category>?> = categoryDao.getAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun insert(category: Category) = viewModelScope.launch {
         categoryDao.insert(category)

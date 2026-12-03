@@ -51,7 +51,7 @@ fun CouponHistoryScreen(
     val currencySymbol by viewModel.currencySymbol.collectAsState()
     var confirming by remember { mutableStateOf<CouponHistory?>(null) }
 
-    SubScreen("History", onBack = onNavigateUp) {
+    SubScreen("History", onBack = onNavigateUp, ready = history.isNotEmpty() && coupon != null) {
         if (history.isEmpty()) return@SubScreen
         item {
             Text(coupon?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))

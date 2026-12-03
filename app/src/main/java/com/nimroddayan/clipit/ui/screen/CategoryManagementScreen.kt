@@ -87,6 +87,7 @@ fun CategoryManagementScreen(viewModel: CategoryViewModel, onNavigateUp: () -> U
     SubScreen(
             "Categories",
             onBack = onNavigateUp,
+            ready = loaded != null,
             actions = {
                 IconButton(
                         onClick = {

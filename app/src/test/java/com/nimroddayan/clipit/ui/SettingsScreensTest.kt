@@ -79,7 +79,8 @@ class SettingsScreensTest {
 
     private fun <T : ViewModel> owned(viewModel: T): T = viewModel.also { viewModels.put(it.javaClass.name, it) }
 
-    private fun couponViewModel() = owned(factory().create(CouponViewModel::class.java))
+    private fun couponViewModel(repository: CouponRepository = app.couponRepository) =
+            owned(ViewModelFactory(app, repository, keys, UserPreferencesRepository(app)).create(CouponViewModel::class.java))
 
     private fun settingsViewModel() = owned(factory().create(SettingsViewModel::class.java))
 
@@ -186,6 +187,23 @@ class SettingsScreensTest {
     }
 
     @Test
+    fun `the archive is complete in its very first frame`() = runBlocking {
+        val id = app.couponRepository.insert(Coupon(name = "Old card", currentValue = 100.0, initialValue = 100.0, expirationDate = 1L, categoryId = null))
+        app.couponRepository.archive(app.couponRepository.getCouponById(id)!!)
+        // Loaded in the background, as it is while the main screen is showing.
+        val coupons = couponViewModel()
+        val categories = categoryViewModel()
+        rule.waitUntil(5000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            coupons.archive.value != null && categories.loadedCategories.value != null
+        }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ClipItTheme { ArchivedCouponsScreen(coupons, categories, {}, {}) } }
+        rule.onNodeWithText("Old card").assertIsDisplayed()
+        Unit
+    }
+
+    @Test
     fun `the archive appears once, already in order`() = runBlocking {
         val repository = app.couponRepository
         val names = (1..6).map { "Card $it" }
@@ -203,7 +221,9 @@ class SettingsScreensTest {
                     override fun getArchiveDates() = history.getArchiveDates().onStart { delay(150) }.flowOn(Dispatchers.IO)
                 }
         val slowRepository = CouponRepository(app.database.couponDao(), slowHistory)
-        rule.setContent { ClipItTheme { ArchivedCouponsScreen(app, {}, {}, slowRepository) } }
+        val coupons = couponViewModel(slowRepository)
+        val categories = categoryViewModel()
+        rule.setContent { ClipItTheme { ArchivedCouponsScreen(coupons, categories, {}, {}) } }
         // Look at every frame, not only at where the list ends up.
         repeat(150) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -227,7 +247,9 @@ class SettingsScreensTest {
         }
         add("Empty card", 100.0)
         add("Half card", 50.0)
-        rule.setContent { ClipItTheme { ArchivedCouponsScreen(app, {}, {}) } }
+        val coupons = couponViewModel()
+        val categories = categoryViewModel()
+        rule.setContent { ClipItTheme { ArchivedCouponsScreen(coupons, categories, {}, {}) } }
         waitFor("Empty card")
 
         rule.onNodeWithText("Empty card").performClick()
