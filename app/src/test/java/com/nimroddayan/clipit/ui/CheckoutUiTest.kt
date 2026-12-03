@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -74,6 +75,7 @@ class CheckoutUiTest {
         }
         rule.waitForIdle()
 
+        for (label in listOf("₪25", "All ₪93.00")) rule.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
         val top = rule.onRoot().getUnclippedBoundsInRoot().bottom - 337.dp
         for (label in listOf("₪25", "All ₪93.00", "Use amount")) {
             val bounds = rule.onNodeWithText(label).getUnclippedBoundsInRoot()

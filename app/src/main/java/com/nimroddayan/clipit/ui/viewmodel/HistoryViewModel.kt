@@ -43,7 +43,7 @@ class HistoryViewModel(
                     .flatMapLatest { couponId -> couponHistoryDao.getHistoryForCoupon(couponId) }
                     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val coupon: StateFlow<Coupon?> =
+    val coupon: StateFlow<Coupon?> =
             couponId
                     .flatMapLatest { couponRepository.getCouponByIdFlow(it) }
                     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

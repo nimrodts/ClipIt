@@ -2,9 +2,11 @@ package com.nimroddayan.clipit.util
 
 import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.CouponHistory
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -133,6 +135,27 @@ class CouponFormatTest {
         assertEquals("Used 22 Nov 2026", archiveDateLabel(coupon, dates, zone, Locale.US))
         assertEquals("Archived 25 Nov 2026", archiveDateLabel(coupon.copy(currentValue = 4.0), dates, zone, Locale.US))
         assertEquals("Archived", archiveDateLabel(coupon, null, zone, Locale.US))
+    }
+
+    @Test
+    fun `history titles say what happened, and what no longer counts`() {
+        val used = CouponHistory(couponId = 1, action = "Coupon Used", changeSummary = "112.0")
+        assertEquals("Used ₪112.00", historyTitle(used, "₪", Locale.US))
+        assertEquals("Undone: used ₪112.00", historyTitle(used.copy(action = "Undone: Coupon Used"), "₪", Locale.US))
+        assertEquals("Added", historyTitle(used.copy(action = "Coupon Created"), "₪", Locale.US))
+        assertEquals("Moved back to coupons", historyTitle(used.copy(action = "Coupon Unarchived"), "₪", Locale.US))
+    }
+
+    @Test
+    fun `the date picked is the date saved, east and west of UTC`() {
+        val day = LocalDate.of(2031, 10, 30)
+        val picked = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        for (place in listOf("Asia/Jerusalem", "America/New_York", "Pacific/Auckland")) {
+            val here = ZoneId.of(place)
+            val saved = pickerToLocalDay(picked, here)
+            assertEquals(day, java.time.Instant.ofEpochMilli(saved).atZone(here).toLocalDate())
+            assertEquals(picked, localDayToPicker(saved, here))
+        }
     }
 
     @Test

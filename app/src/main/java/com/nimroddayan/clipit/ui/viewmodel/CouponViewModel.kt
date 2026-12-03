@@ -8,6 +8,7 @@ import com.nimroddayan.clipit.data.UserPreferencesRepository
 import com.nimroddayan.clipit.data.ai.CouponAiRetrier
 import com.nimroddayan.clipit.data.ai.CouponParser
 import com.nimroddayan.clipit.data.gemini.ParsedCoupon
+import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.SortOption
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,9 +69,15 @@ class CouponViewModel(
                     )
 
     val allCoupons = couponRepository.allCoupons
-    val archivedCoupons = couponRepository.archivedCoupons
-    /** When each archived coupon was used and archived, by coupon id. */
-    val archiveDates = couponRepository.archiveDates
+    /**
+     * The archive, most recently finished first, with the dates it is sorted by; null until loaded.
+     * Loaded from the start, so the screen is complete the moment it slides in.
+     */
+    val archive: StateFlow<Archive?> =
+            combine(couponRepository.archivedCoupons, couponRepository.archiveDates) { coupons, dates ->
+                        Archive(coupons.sortedByDescending { c -> dates[c.id]?.let { it.lastArchived ?: it.lastUsed } ?: 0L }, dates)
+                    }
+                    .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val pendingCoupons = couponRepository.pendingCoupons
 
     fun approve(coupon: Coupon) {
@@ -146,6 +154,9 @@ class CouponViewModel(
     fun archiveUndoable(coupon: Coupon) =
             changeUndoable(coupon, "Archived ${coupon.name}") { couponRepository.archive(coupon) }
 
+    fun unarchiveUndoable(coupon: Coupon) =
+            changeUndoable(coupon, "Moved ${coupon.name} back to your coupons") { couponRepository.unarchive(coupon) }
+
     fun redeemOneTimeUndoable(coupon: Coupon) =
             changeUndoable(coupon, "Redeemed ${coupon.name}") {
                 couponRepository.use(coupon, coupon.currentValue)
@@ -199,6 +210,9 @@ class CouponViewModel(
         _error.value = null
     }
 }
+
+/** Archived coupons in the order they are shown, and when each was used and archived, by coupon id. */
+data class Archive(val coupons: List<Coupon>, val dates: Map<Long, ArchiveDates>)
 
 /** A change that can be reverted by writing [snapshot] back and dropping history since [since]. */
 data class UndoableChange(val message: String, val snapshot: Coupon, val since: Long)

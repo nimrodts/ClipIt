@@ -7,6 +7,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,11 +36,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nimroddayan.clipit.ui.motion.Motion
 import com.nimroddayan.clipit.ui.theme.extendedColors
+import kotlin.math.abs
 
 /** Haptics with the meaning of each moment spelled out, so call sites stay consistent. */
 class Haptics(private val view: View) {
@@ -76,7 +82,15 @@ fun categoryColor(hex: String?): Color =
 
 @Composable
 fun CategoryDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
-    Box(modifier.size(size).clip(CircleShape).background(color))
+    val ext = MaterialTheme.extendedColors
+    // A black dot on a dark card, or a white one on a light card, needs an edge to be seen.
+    val blendsIn = abs(color.luminance() - ext.card.luminance()) < 0.03f
+    Box(
+            modifier.size(size)
+                    .clip(CircleShape)
+                    .background(color)
+                    .then(if (blendsIn) Modifier.border(1.dp, ext.inkTertiary, CircleShape) else Modifier)
+    )
 }
 
 /** Uppercase caption above a group or list section. */
@@ -153,6 +167,41 @@ fun GroupRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             content = content
     )
+}
+
+/** A 32dp pill that can be tapped anywhere in a 48dp tall area around it. */
+@Composable
+fun PillButton(
+        onClick: () -> Unit,
+        color: Color,
+        modifier: Modifier = Modifier,
+        enabled: Boolean = true,
+        horizontalPadding: Dp = 12.dp,
+        content: @Composable RowScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+            modifier.heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.Button,
+                            onClick = onClick
+                    ),
+            contentAlignment = Alignment.Center
+    ) {
+        Row(
+                Modifier.pressScale(interaction, 0.95f)
+                        .heightIn(min = 32.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(color)
+                        .padding(horizontal = horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+        )
+    }
 }
 
 /** Scales the element down while pressed: feedback on touch-down, a spring back on release. */

@@ -26,6 +26,8 @@ class SettingsViewModel(
         private val geminiRestClient: GeminiRestClient
 ) : ViewModel() {
 
+        // Saved settings are kept loaded, so their screens open showing them rather than the defaults.
+
         private val _modelListState = MutableStateFlow(ModelListState())
         val modelListState: StateFlow<ModelListState> = _modelListState.asStateFlow()
 
@@ -62,7 +64,7 @@ class SettingsViewModel(
         val modelTestResults: StateFlow<Map<String, ModelTestResult>> =
                 geminiApiKeyRepository.getModelTestResults.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = emptyMap()
                 )
 
@@ -117,28 +119,28 @@ class SettingsViewModel(
         val selectedCurrency: StateFlow<String> =
                 userPreferencesRepository.selectedCurrency.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = "ILS"
                 )
 
         val geminiApiKey: StateFlow<String> =
                 geminiApiKeyRepository.getApiKey.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = ""
                 )
 
         val geminiModel: StateFlow<String> =
                 geminiApiKeyRepository.getModel.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = GeminiModel.DEFAULT_MODEL_ID
                 )
 
         val geminiTemperature: StateFlow<Float> =
                 geminiApiKeyRepository.getTemperature.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = GeminiApiKeyRepository.DEFAULT_TEMPERATURE
                 )
 
@@ -157,7 +159,7 @@ class SettingsViewModel(
         val detectionMode: StateFlow<DetectionMode> =
                 geminiApiKeyRepository.getDetectionMode.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = DetectionMode.LOCAL_HEURISTIC
                 )
 
@@ -174,7 +176,7 @@ class SettingsViewModel(
         val smsSenderWhitelist: StateFlow<Set<String>> =
                 userPreferencesRepository.smsSenderWhitelist.stateIn(
                         scope = viewModelScope,
-                        started = SharingStarted.WhileSubscribed(5000),
+                        started = SharingStarted.Eagerly,
                         initialValue = emptySet()
                 )
 

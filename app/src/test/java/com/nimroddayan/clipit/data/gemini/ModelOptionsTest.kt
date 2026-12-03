@@ -56,4 +56,32 @@ class ModelOptionsTest {
         assertEquals("gemini-9-ultra", options[0].id)
         assertTrue(options[0].available)
     }
+
+    @Test
+    fun `models are grouped with the working ones first`() {
+        fun tested(status: ModelTestStatus) = ModelTestResult(status, null, 0L)
+        val options = listOf("a", "b", "c", "d", "e").map { ModelOption(it, "Model $it ($it)", available = true) } +
+            ModelOption("gone", "gone (unavailable)", available = false)
+        val results = mapOf(
+            "a" to tested(ModelTestStatus.NO_FREE_QUOTA),
+            "b" to tested(ModelTestStatus.WORKS),
+            "c" to tested(ModelTestStatus.DAILY_LIMIT),
+            "e" to tested(ModelTestStatus.WORKS),
+            "gone" to tested(ModelTestStatus.WORKS),
+        )
+
+        val groups = ModelOptions.byHealth(options, results)
+
+        assertEquals(
+            listOf(
+                ModelHealth.Works to listOf("b", "e"),
+                ModelHealth.TryLater to listOf("c"),
+                ModelHealth.Untested to listOf("d"),
+                ModelHealth.Fails to listOf("a", "gone"),
+            ),
+            groups.map { (health, models) -> health to models.map { it.id } },
+        )
+        assertEquals("Model b", options[1].name)
+        assertEquals("gone", options.last().name)
+    }
 }

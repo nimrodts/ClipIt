@@ -105,7 +105,7 @@ fun SettingsScreen(
                                         SwitchDefaults.colors(
                                                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                                                 checkedThumbColor = Color.White,
-                                                uncheckedTrackColor = ext.fillStrong,
+                                                uncheckedTrackColor = ext.inkTertiary,
                                                 uncheckedThumbColor = Color.White,
                                                 uncheckedBorderColor = Color.Transparent,
                                         )
