@@ -3,7 +3,6 @@
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.nimroddayan.clipit.data.gemini.DetectionMode
 import com.nimroddayan.clipit.data.gemini.ModelOption
 import com.nimroddayan.clipit.ui.components.ActionRow
+import com.nimroddayan.clipit.ui.components.AppSlider
 import com.nimroddayan.clipit.ui.components.ChoiceRow
 import com.nimroddayan.clipit.ui.components.CurrentModelRow
 import com.nimroddayan.clipit.ui.components.ModelPickerSheet
@@ -169,7 +169,7 @@ private fun AdvancedGroup(viewModel: SettingsViewModel, modifier: Modifier = Mod
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Slider(
+                AppSlider(
                         value = temperature,
                         onValueChange = { temperature = it },
                         onValueChangeFinished = { scope.launch { viewModel.saveGeminiTemperature(temperature) } },

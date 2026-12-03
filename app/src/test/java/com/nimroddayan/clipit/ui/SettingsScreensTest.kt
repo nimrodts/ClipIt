@@ -102,6 +102,20 @@ class SettingsScreensTest {
     }
 
     @Test
+    fun `choosing a strategy does not change the width of its text`() {
+        val settings = settingsViewModel()
+        rule.setContent { ClipItTheme { AiSettingsScreen(settings, {}) } }
+        fun size() =
+                rule.onNodeWithText("Only likely coupons").fetchSemanticsNode().size to
+                        rule.onNodeWithText("Recommended.", substring = true, useUnmergedTree = true).fetchSemanticsNode().size
+        val whileSelected = size()
+        rule.onNodeWithText("Never use AI").performClick()
+        eventually { runBlocking { keys.getDetectionMode.first() } == DetectionMode.REGEX_ONLY }
+        rule.waitForIdle()
+        assertEquals(whileSelected, size())
+    }
+
+    @Test
     fun `the model list says which model is in use and why others fail`() {
         fun model(id: String) = ModelOption(id, "Model $id ($id)", available = true)
         fun tested(status: ModelTestStatus) = ModelTestResult(status, null, 0L)

@@ -1,5 +1,6 @@
 package com.nimroddayan.clipit.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -192,8 +196,47 @@ fun ChoiceRow(label: String, isSelected: Boolean, detail: String? = null, enable
             )
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = quiet)
         }
-        if (isSelected) Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        // The space is always kept, so choosing another option doesn't re-wrap the text.
+        Box(Modifier.size(24.dp)) {
+            if (isSelected) Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        }
     }
+}
+
+/** A slider in the app's own shapes: the thin bar of a coupon's balance, with a round handle. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppSlider(
+        value: Float,
+        onValueChange: (Float) -> Unit,
+        onValueChangeFinished: () -> Unit,
+        valueRange: ClosedFloatingPointRange<Float>,
+        steps: Int,
+        modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            steps = steps,
+            interactionSource = interaction,
+            modifier = modifier,
+            thumb = {
+                // The ring in the card's color sets the handle apart from the bar without a shadow.
+                Box(
+                        Modifier.size(28.dp)
+                                .background(MaterialTheme.extendedColors.card, CircleShape)
+                                .padding(3.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
+            },
+            track = { state ->
+                val range = state.valueRange.endInclusive - state.valueRange.start
+                BalanceBar(if (range > 0f) (state.value - state.valueRange.start) / range else 0f, dim = false, height = 6)
+            }
+    )
 }
 
 /** A row that does something right away. */
