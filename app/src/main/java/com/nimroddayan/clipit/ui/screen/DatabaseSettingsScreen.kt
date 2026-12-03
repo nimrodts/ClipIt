@@ -655,7 +655,11 @@ fun DatabaseSettingsScreen(
                                         importToConfirm = null
                                         replaceData { databaseManager.replaceWithStagedImport() }
                                 },
-                                onDismiss = { importToConfirm = null },
+                                onDismiss = {
+                                        // Also called after confirming, when the file is still needed.
+                                        if (importToConfirm != null) databaseManager.discardStagedImport()
+                                        importToConfirm = null
+                                },
                                 title = "Replace your data?",
                                 message =
                                                 "This backup has ${backup.active} active and ${backup.archived} archived coupons. They replace " +

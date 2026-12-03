@@ -103,6 +103,23 @@ class DatabaseManagerTest {
     }
 
     @Test
+    fun `resetting also deletes the copy kept for going back`() = runBlocking {
+        app.couponRepository.insert(coupon("Mine"))
+        manager.createBackup(picked)
+        manager.replaceDatabase(picked)
+        restartApp()
+        assertTrue(manager.safetyCopyTime() != null)
+
+        manager.resetDatabase()
+
+        assertEquals(null, manager.safetyCopyTime())
+        val left = listOf(app.filesDir, app.cacheDir).flatMap { it.listFiles().orEmpty().toList() }.filter { it.name.endsWith(".db") }
+        assertEquals(emptyList<File>(), left)
+        kotlinx.coroutines.withTimeout(5000) { app.couponRepository.allCoupons.first { it.isEmpty() } }
+        Unit
+    }
+
+    @Test
     fun `a backup from a newer or much older version is refused`() = runBlocking {
         app.couponRepository.insert(coupon("Mine"))
         for ((version, expected) in listOf(AppDatabase.VERSION + 1 to BackupCheck.TooNew, 12 to BackupCheck.TooOld)) {

@@ -210,7 +210,13 @@ class DatabaseManager(private val context: Context) {
         listOf("", "-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
     }
 
+    /** Forgets a picked file the user decided not to import. */
+    fun discardStagedImport() = deleteWithSideFiles(stagedImport)
+
+    /** Deletes everything, including the copies kept on the phone for going back. */
     fun resetDatabase() {
+        val copies = listOf("import_staged.db", "safety_restore.db", "safety_new.db", "backup_temp.db", "restore_temp.db", "drive_backup_temp.db")
+        (copies.map { File(context.cacheDir, it) } + safetyCopy).forEach(::deleteWithSideFiles)
         val db = AppDatabase.getDatabase(context)
         CoroutineScope(Dispatchers.IO).launch { db.clearAllTables() }
     }
