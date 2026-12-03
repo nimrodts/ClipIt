@@ -491,7 +491,7 @@ internal fun UseAmountSection(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.5.dp).background(if (error != null) MaterialTheme.colorScheme.error else ext.hairline))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(25.0, 50.0, 100.0).filter { it < coupon.currentValue }.forEach { q ->
                 QuickChip(formatMoneyShort(q, currencySymbol)) { text = formatPlain(q) }
             }
@@ -510,16 +510,7 @@ internal fun UseAmountSection(
 
 @Composable
 private fun QuickChip(label: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-            Modifier.pressScale(interaction, 0.94f)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.extendedColors.chip)
-                    .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                    .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-    ) {
+    PillButton(onClick = onClick, color = MaterialTheme.extendedColors.chip) {
         Text(label, style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Medium))
     }
 }

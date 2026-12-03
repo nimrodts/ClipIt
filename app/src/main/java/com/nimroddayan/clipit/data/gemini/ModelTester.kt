@@ -28,23 +28,23 @@ data class ModelTestResult(val status: ModelTestStatus, val detail: String? = nu
     /** Short tag for the model dropdown. */
     val badge: String
         get() = when (status) {
-            ModelTestStatus.WORKS -> "✅ works"
-            ModelTestStatus.NO_FREE_QUOTA -> "❌ no free quota"
-            ModelTestStatus.DAILY_LIMIT -> "⏳ daily limit reached"
-            ModelTestStatus.RATE_LIMITED -> "⏳ busy"
-            ModelTestStatus.INVALID_KEY -> "❌ key rejected"
-            ModelTestStatus.ERROR -> "❌ error"
+            ModelTestStatus.WORKS -> "works"
+            ModelTestStatus.NO_FREE_QUOTA -> "no free quota"
+            ModelTestStatus.DAILY_LIMIT -> "daily limit reached"
+            ModelTestStatus.RATE_LIMITED -> "busy"
+            ModelTestStatus.INVALID_KEY -> "key rejected"
+            ModelTestStatus.ERROR -> "error"
         }
 
     val description: String
         get() = when (status) {
-            ModelTestStatus.WORKS -> "✅ Works with your key"
-            ModelTestStatus.NO_FREE_QUOTA -> "❌ No free quota for this model on your key"
-            ModelTestStatus.DAILY_LIMIT -> "⏳ Daily limit reached: the model is free, but today's requests are used up"
+            ModelTestStatus.WORKS -> "Works with your key"
+            ModelTestStatus.NO_FREE_QUOTA -> "No free quota for this model on your key"
+            ModelTestStatus.DAILY_LIMIT -> "Daily limit reached: the model is free, but today's requests are used up"
             ModelTestStatus.RATE_LIMITED ->
-                "⏳ Too many requests right now" + (detail?.let { ", try again in $it seconds" } ?: ", try again soon")
-            ModelTestStatus.INVALID_KEY -> "❌ API key rejected"
-            ModelTestStatus.ERROR -> "❌ Error: ${detail ?: "unknown"}"
+                "Too many requests right now" + (detail?.let { ", try again in $it seconds" } ?: ", try again soon")
+            ModelTestStatus.INVALID_KEY -> "API key rejected"
+            ModelTestStatus.ERROR -> "Error: ${detail ?: "unknown"}"
         }
 
     val isFailure: Boolean

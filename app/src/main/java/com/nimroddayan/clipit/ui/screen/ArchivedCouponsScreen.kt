@@ -1,63 +1,60 @@
 ﻿package com.nimroddayan.clipit.ui.screen
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Unarchive
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nimroddayan.clipit.CouponApplication
+import com.nimroddayan.clipit.data.UserPreferencesRepository
 import com.nimroddayan.clipit.data.gemini.GeminiApiKeyRepository
-import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.realRedeemCode
+import com.nimroddayan.clipit.ui.components.ActionRow
+import com.nimroddayan.clipit.ui.components.CouponCardContent
+import com.nimroddayan.clipit.ui.components.CouponCardShape
+import com.nimroddayan.clipit.ui.components.DeleteRow
+import com.nimroddayan.clipit.ui.components.FormSheet
+import com.nimroddayan.clipit.ui.components.GroupDivider
+import com.nimroddayan.clipit.ui.components.GroupedList
+import com.nimroddayan.clipit.ui.components.SubScreen
+import com.nimroddayan.clipit.ui.components.pressScale
+import com.nimroddayan.clipit.ui.components.rememberHaptics
+import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModelFactory
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
 import com.nimroddayan.clipit.ui.viewmodel.ViewModelFactory
 import com.nimroddayan.clipit.util.archiveDateLabel
-import com.nimroddayan.clipit.util.getIconByName
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArchivedCouponsScreen(
         app: CouponApplication,
@@ -65,215 +62,133 @@ fun ArchivedCouponsScreen(
         onNavigateToHistory: (Long) -> Unit,
 ) {
     val context = LocalContext.current
-    val userPreferencesRepository = remember {
-        com.nimroddayan.clipit.data.UserPreferencesRepository(context)
+    val factory = remember {
+        ViewModelFactory(context, app.couponRepository, GeminiApiKeyRepository(context), UserPreferencesRepository(context))
     }
-    val viewModelFactory =
-            ViewModelFactory(
-                    context,
-                    app.couponRepository,
-                    GeminiApiKeyRepository(context),
-                    userPreferencesRepository
-            )
-    val couponViewModel: CouponViewModel = viewModel(factory = viewModelFactory)
-    val categoryViewModel: CategoryViewModel =
-            viewModel(factory = CategoryViewModelFactory(app.database))
-    val archivedCoupons by couponViewModel.archivedCoupons.collectAsState(initial = emptyList())
+    val couponViewModel: CouponViewModel = viewModel(factory = factory)
+    val categoryViewModel: CategoryViewModel = viewModel(factory = CategoryViewModelFactory(app.database))
+    val archived: List<Coupon>? by couponViewModel.archivedCoupons.collectAsState(initial = null)
     val archiveDates by couponViewModel.archiveDates.collectAsState(initial = emptyMap())
-    val categories by categoryViewModel.allCategories.collectAsState(initial = emptyList())
+    val categories by categoryViewModel.allCategories.collectAsState()
+    val currencySymbol by couponViewModel.currencySymbol.collectAsState()
 
-    var showUnarchiveDialog by remember { mutableStateOf<Coupon?>(null) }
-    var showDeleteDialog by remember { mutableStateOf<Coupon?>(null) }
-    var showEditCouponDialog by remember { mutableStateOf<Coupon?>(null) }
+    var openId by remember { mutableStateOf<Long?>(null) }
+    var editing by remember { mutableStateOf<Coupon?>(null) }
+    val snackbar = remember { SnackbarHostState() }
 
-    showUnarchiveDialog?.let { coupon ->
-        ConfirmationDialog(
-                onConfirm = {
-                    couponViewModel.unarchive(coupon)
-                    showUnarchiveDialog = null
-                },
-                onDismiss = { showUnarchiveDialog = null },
-                title = "Unarchive Coupon",
-                message = "Are you sure you want to unarchive this coupon?"
-        )
+    LaunchedEffect(couponViewModel) {
+        couponViewModel.undoableChanges.collect { change ->
+            val result = snackbar.showSnackbar(change.message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) couponViewModel.undo(change)
+        }
     }
 
-    showDeleteDialog?.let { coupon ->
-        ConfirmationDialog(
-                onConfirm = {
-                    couponViewModel.delete(coupon)
-                    showDeleteDialog = null
-                },
-                onDismiss = { showDeleteDialog = null },
-                title = "Delete Coupon",
-                message =
-                        "Are you sure you want to delete this coupon? This action cannot be undone."
-        )
-    }
+    fun categoryOf(coupon: Coupon) = categories.find { it.id == coupon.categoryId }
+    fun dateOf(coupon: Coupon) = archiveDateLabel(coupon, archiveDates[coupon.id])
 
-    showEditCouponDialog?.let { coupon ->
-        EditCouponDialog(
-                coupon = coupon,
-                categoryViewModel = categoryViewModel,
-                couponViewModel = couponViewModel,
-                onDismiss = { showEditCouponDialog = null }
-        )
-    }
-
-    Scaffold(
-            topBar = {
-                TopAppBar(
-                        title = { Text("Archived Coupons") },
-                        navigationIcon = {
-                            IconButton(onClick = onNavigateUp) {
-                                Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back"
-                                )
-                            }
-                        },
-                        colors =
-                                TopAppBarDefaults.topAppBarColors(
-                                        containerColor = MaterialTheme.colorScheme.background,
-                                        titleContentColor = MaterialTheme.colorScheme.primary,
-                                        navigationIconContentColor =
-                                                MaterialTheme.colorScheme.primary,
-                                        actionIconContentColor = MaterialTheme.colorScheme.primary
-                                )
-                )
-            }
-    ) { paddingValues ->
-        LazyColumn(
-                modifier = Modifier.padding(paddingValues),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(archivedCoupons) { coupon ->
-                val category = categories.find { it.id == coupon.categoryId }
-                ArchivedCouponItem(
-                        coupon = coupon,
-                        category = category,
-                        dates = archiveDates[coupon.id],
-                        onUnarchive = { showUnarchiveDialog = coupon },
-                        onDelete = { showDeleteDialog = coupon },
-                        onHistoryClick = { onNavigateToHistory(coupon.id) },
-                        onEdit = { showEditCouponDialog = coupon }
+    SubScreen("Archived coupons", onBack = onNavigateUp, snackbar = snackbar) {
+        val coupons = archived ?: return@SubScreen
+        if (coupons.isEmpty()) {
+            item {
+                Text(
+                        "Nothing here yet. Coupons come here when they are used up, or when you archive them.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 24.dp)
                 )
             }
         }
+        // Finished most recently first.
+        val sorted = coupons.sortedByDescending { c -> archiveDates[c.id]?.let { it.lastArchived ?: it.lastUsed } ?: 0L }
+        items(sorted, key = { it.id }) { coupon ->
+            ArchivedCard(coupon, categoryOf(coupon), currencySymbol, dateOf(coupon), Modifier.animateItem()) { openId = coupon.id }
+        }
     }
+
+    archived?.find { it.id == openId }?.let { coupon ->
+        ArchivedCouponSheet(
+                coupon = coupon,
+                category = categoryOf(coupon),
+                currencySymbol = currencySymbol,
+                dateLabel = dateOf(coupon),
+                onHistory = {
+                    openId = null
+                    onNavigateToHistory(coupon.id)
+                },
+                onEdit = {
+                    openId = null
+                    editing = coupon
+                },
+                onUnarchive = {
+                    openId = null
+                    couponViewModel.unarchiveUndoable(coupon)
+                },
+                onDelete = {
+                    openId = null
+                    couponViewModel.delete(coupon)
+                },
+                onDismiss = { openId = null }
+        )
+    }
+
+    editing?.let { EditCouponDialog(it, categoryViewModel, couponViewModel, onDismiss = { editing = null }) }
 }
 
 @Composable
-fun ArchivedCouponItem(
+private fun ArchivedCard(
         coupon: Coupon,
         category: Category?,
-        dates: ArchiveDates?,
+        currencySymbol: String,
+        dateLabel: String,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+            modifier.pressScale(interaction)
+                    .fillMaxWidth()
+                    .clip(CouponCardShape)
+                    .background(MaterialTheme.extendedColors.card)
+                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+    ) { CouponCardContent(coupon, category, currencySymbol, archivedLabel = dateLabel) }
+}
+
+@Composable
+private fun ArchivedCouponSheet(
+        coupon: Coupon,
+        category: Category?,
+        currencySymbol: String,
+        dateLabel: String,
+        onHistory: () -> Unit,
+        onEdit: () -> Unit,
         onUnarchive: () -> Unit,
         onDelete: () -> Unit,
-        onHistoryClick: () -> Unit,
-        onEdit: () -> Unit,
+        onDismiss: () -> Unit,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-
-    val categoryName = category?.name ?: "Uncategorized"
-    val categoryColor = category?.colorHex ?: "#808080"
-    val categoryIcon = category?.iconName ?: "help"
-
-    ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.elevatedCardElevation(2.dp),
-            colors =
-                    CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                    )
-    ) {
-        Column {
-            Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Box(
-                        modifier =
-                                Modifier.size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                                Color(
-                                                        android.graphics.Color.parseColor(
-                                                                categoryColor
-                                                        )
-                                                )
-                                        )
-                ) {
-                    Icon(
-                            imageVector = getIconByName(categoryIcon),
-                            contentDescription = categoryName,
-                            modifier = Modifier.align(Alignment.Center),
-                            tint = MaterialTheme.colorScheme.onPrimary
-                    )
+    val clipboard = LocalClipboardManager.current
+    val haptics = rememberHaptics()
+    FormSheet(title = null, onDismiss = onDismiss) {
+        CouponCardContent(coupon, category, currencySymbol, archivedLabel = dateLabel)
+        GroupedList(container = MaterialTheme.extendedColors.fill) {
+            coupon.realRedeemCode?.let { code ->
+                var copied by remember { mutableStateOf(false) }
+                ActionRow(if (copied) "Code copied" else "Copy code", icon = Icons.Outlined.ContentCopy, detail = code) {
+                    clipboard.setText(AnnotatedString(code))
+                    copied = true
+                    haptics.confirm()
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = coupon.name, fontWeight = FontWeight.Bold)
-                    Text(
-                            text = categoryName,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Text(text = archiveDateLabel(coupon, dates), fontSize = 12.sp)
-                }
-                Box {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More options")
-                    }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                                text = { Text("Edit") },
-                                onClick = {
-                                    onEdit()
-                                    showMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit")
-                                }
-                        )
-                        DropdownMenuItem(
-                                text = { Text("Unarchive") },
-                                onClick = {
-                                    onUnarchive()
-                                    showMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Unarchive, contentDescription = "Unarchive")
-                                }
-                        )
-                        DropdownMenuItem(
-                                text = { Text("Delete") },
-                                onClick = {
-                                    onDelete()
-                                    showMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete")
-                                }
-                        )
-                        DropdownMenuItem(
-                                text = { Text("History") },
-                                onClick = {
-                                    onHistoryClick()
-                                    showMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.History, contentDescription = "History")
-                                }
-                        )
-                    }
-                }
+                GroupDivider()
             }
+            ActionRow("History", icon = Icons.Outlined.History, onClick = onHistory)
+            GroupDivider()
+            ActionRow("Edit coupon", icon = Icons.Outlined.Edit, onClick = onEdit)
+            // A used-up coupon would come back empty. Undoing its last use in History returns the money too.
+            if (coupon.currentValue > 0) {
+                GroupDivider()
+                ActionRow("Move back to coupons", icon = Icons.Outlined.Unarchive, onClick = onUnarchive)
+            }
+            GroupDivider()
+            DeleteRow(onDelete = onDelete)
         }
     }
 }
-
-
-

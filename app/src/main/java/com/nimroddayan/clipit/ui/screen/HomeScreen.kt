@@ -65,7 +65,6 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -105,6 +104,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -117,6 +118,8 @@ import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.data.model.SortOption
 import com.nimroddayan.clipit.ui.components.CategoryDot
+import com.nimroddayan.clipit.ui.components.AppSnackbar
+import com.nimroddayan.clipit.ui.components.PillButton
 import com.nimroddayan.clipit.ui.components.CouponCardShape
 import com.nimroddayan.clipit.ui.components.CouponSheetBody
 import com.nimroddayan.clipit.ui.components.CouponSheetHeader
@@ -782,15 +785,7 @@ fun HomeScreen(
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     // Empty host measures 0; a shown snackbar lifts the add button by its height.
                                     .onSizeChanged { snackbarHeightPx = it.height.toFloat() }
-            ) { data ->
-                Snackbar(
-                        snackbarData = data,
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = MaterialTheme.colorScheme.inverseSurface,
-                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                        actionColor = MaterialTheme.colorScheme.inversePrimary,
-                )
-            }
+            ) { AppSnackbar(it) }
         }
     }
 
@@ -854,7 +849,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onDone: 
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
-                Text("Search coupons", style = MaterialTheme.typography.bodyLarge, color = ext.inkTertiary)
+                Text("Search coupons", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BasicTextField(
                     value = query,
@@ -868,7 +863,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onDone: 
             )
         }
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
@@ -883,7 +878,7 @@ private fun CategoryChips(
         onClear: () -> Unit,
 ) {
     LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "all") { Chip("All", selected = selectedIds.isEmpty(), dot = null, onClick = onClear) }
@@ -895,16 +890,11 @@ private fun CategoryChips(
 
 @Composable
 private fun Chip(label: String, selected: Boolean, dot: Color?, onClick: () -> Unit) {
-    val ext = MaterialTheme.extendedColors
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-            Modifier.pressScale(interaction, 0.95f)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.onSurface else ext.card)
-                    .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                    .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+    PillButton(
+            onClick = onClick,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.extendedColors.card,
+            modifier = Modifier.semantics { this.selected = selected },
+            horizontalPadding = 14.dp
     ) {
         if (dot != null) {
             CategoryDot(dot, size = 7.dp)

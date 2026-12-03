@@ -146,6 +146,9 @@ class CouponViewModel(
     fun archiveUndoable(coupon: Coupon) =
             changeUndoable(coupon, "Archived ${coupon.name}") { couponRepository.archive(coupon) }
 
+    fun unarchiveUndoable(coupon: Coupon) =
+            changeUndoable(coupon, "Moved ${coupon.name} back to your coupons") { couponRepository.unarchive(coupon) }
+
     fun redeemOneTimeUndoable(coupon: Coupon) =
             changeUndoable(coupon, "Redeemed ${coupon.name}") {
                 couponRepository.use(coupon, coupon.currentValue)

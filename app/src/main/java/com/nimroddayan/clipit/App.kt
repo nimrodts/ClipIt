@@ -261,7 +261,8 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                         )
                                 CouponHistoryScreen(
                                         couponId = couponId,
-                                        viewModelFactory = historyViewModelFactory
+                                        viewModelFactory = historyViewModelFactory,
+                                        onNavigateUp = { navController.popBackStack() }
                                 )
                         }
                         composable(

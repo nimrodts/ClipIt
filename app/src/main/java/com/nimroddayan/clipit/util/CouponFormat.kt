@@ -1,12 +1,16 @@
 package com.nimroddayan.clipit.util
 
+import com.nimroddayan.clipit.data.HistoryAction
+import com.nimroddayan.clipit.data.isUndone
 import com.nimroddayan.clipit.data.model.ArchiveDates
 import com.nimroddayan.clipit.data.model.Coupon
+import com.nimroddayan.clipit.data.model.CouponHistory
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -50,6 +54,33 @@ fun expiryLabel(
 fun formatDate(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
         Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
                 .format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+
+/** The date picker works in UTC midnights; coupons store the start of the day where the phone is. */
+fun pickerToLocalDay(utcMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+        Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+
+/** The reverse of [pickerToLocalDay]. A date outside the picker's years opens it on today. */
+fun localDayToPicker(millis: Long, zone: ZoneId = ZoneId.systemDefault(), now: Long = System.currentTimeMillis()): Long {
+    val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val shown = if (day.year in 1900..2100) day else Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+}
+
+/** One history entry in a few words, such as "Used ₪112.00" or "Undone: archived". */
+fun historyTitle(entry: CouponHistory, symbol: String, locale: Locale = Locale.getDefault()): String {
+    val action = entry.action.removePrefix(HistoryAction.UNDONE_PREFIX)
+    val title =
+            when (action) {
+                HistoryAction.USED ->
+                        entry.changeSummary.toDoubleOrNull()?.let { "Used " + formatMoney(it, symbol, locale) } ?: "Used"
+                HistoryAction.CREATED -> "Added"
+                HistoryAction.EDITED -> "Edited"
+                HistoryAction.ARCHIVED -> "Archived"
+                HistoryAction.UNARCHIVED -> "Moved back to coupons"
+                else -> action
+            }
+    return if (entry.isUndone) "Undone: " + title.replaceFirstChar { it.lowercase(locale) } else title
+}
 
 /** When an archived coupon was finished: used up, or put away with money left. */
 fun archiveDateLabel(

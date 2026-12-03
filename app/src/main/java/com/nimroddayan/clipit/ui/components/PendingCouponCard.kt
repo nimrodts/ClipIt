@@ -161,14 +161,7 @@ private fun AiFailureRow(coupon: Coupon, isRetryingAi: Boolean, onRetryAi: () ->
                 modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
-        val interaction = remember { MutableInteractionSource() }
-        Row(
-                Modifier.pressScale(interaction, 0.95f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = !isRetryingAi, interactionSource = interaction, indication = null, onClick = onRetryAi)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-        ) {
+        PillButton(onClick = onRetryAi, color = Color.Transparent, enabled = !isRetryingAi, horizontalPadding = 8.dp) {
             if (isRetryingAi) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             } else {
@@ -182,19 +175,9 @@ private fun AiFailureRow(coupon: Coupon, isRetryingAi: Boolean, onRetryAi: () ->
 
 @Composable
 fun SmallButton(label: String, filled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ext = MaterialTheme.extendedColors
-    val interaction = remember { MutableInteractionSource() }
-    val bg: Color = if (filled) MaterialTheme.colorScheme.primary else ext.fillStrong
+    val bg: Color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.extendedColors.fillStrong
     val fg: Color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    Row(
-            modifier.pressScale(interaction, 0.95f)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(bg)
-                    .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                    .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-    ) {
+    PillButton(onClick = onClick, color = bg, modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = fg)
     }
 }

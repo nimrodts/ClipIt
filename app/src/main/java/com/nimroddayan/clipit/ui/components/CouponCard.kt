@@ -166,6 +166,8 @@ fun CouponCardContent(
         category: Category?,
         currencySymbol: String,
         modifier: Modifier = Modifier,
+        /** Shown instead of the expiry once the coupon is archived. */
+        archivedLabel: String? = null,
 ) {
     val ext = MaterialTheme.extendedColors
     val expiry = remember(coupon.expirationDate) { expiryLabel(coupon.expirationDate) }
@@ -223,10 +225,11 @@ fun CouponCardContent(
             )
             Text("·", style = MaterialTheme.typography.bodySmall, color = ext.inkTertiary)
             Text(
-                    expiry.text,
+                    archivedLabel ?: expiry.text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = expiryColor(expiry),
-                    fontWeight = if (expiry.urgency == ExpiryUrgency.Normal) FontWeight.Normal else FontWeight.Medium,
+                    color = if (archivedLabel != null) MaterialTheme.colorScheme.onSurfaceVariant else expiryColor(expiry),
+                    fontWeight =
+                            if (archivedLabel != null || expiry.urgency == ExpiryUrgency.Normal) FontWeight.Normal else FontWeight.Medium,
                     maxLines = 1
             )
           }
@@ -241,7 +244,7 @@ fun CouponCardContent(
         }
         if (!coupon.isOneTime) {
             Spacer(Modifier.height(12.dp))
-            BalanceBar(fraction, dim = expiry.urgency == ExpiryUrgency.Expired && expiry.daysLeft < 0)
+            BalanceBar(fraction, dim = archivedLabel != null || expiry.daysLeft < 0)
         }
     }
 }
