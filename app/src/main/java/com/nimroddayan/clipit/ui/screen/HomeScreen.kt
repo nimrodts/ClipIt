@@ -79,6 +79,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,8 +105,10 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -140,6 +143,7 @@ import com.nimroddayan.clipit.ui.theme.extendedColors
 import com.nimroddayan.clipit.ui.viewmodel.CategoryViewModel
 import com.nimroddayan.clipit.ui.viewmodel.CouponViewModel
 import com.nimroddayan.clipit.util.formatMoney
+import com.nimroddayan.clipit.worker.CouponNotifier
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -241,6 +245,9 @@ fun HomeScreen(
         onNavigateToHistory: (Long) -> Unit,
         bottomPadding: Dp = 0.dp,
         onSheetOpenChange: (Boolean) -> Unit = {},
+        /** A coupon to open as soon as the list is ready, from a notification. */
+        couponToOpen: Long? = null,
+        onCouponOpened: () -> Unit = {},
 ) {
     // Each source is null until it has loaded, so the list can wait for all of them.
     val loadedCategories by categoriesViewModel.loadedCategories.collectAsState()
@@ -375,6 +382,26 @@ fun HomeScreen(
     fun closeSheet() {
         focusManager.clearFocus()
         selectedId = null
+    }
+    LaunchedEffect(couponToOpen, ready) {
+        if (couponToOpen == null || !ready) return@LaunchedEffect
+        // Asked from the database, because the list may not have caught up with a coupon that just arrived.
+        val coupon = couponViewModel.find(couponToOpen)
+        when {
+            coupon == null -> showMessage("That coupon isn’t here anymore")
+            coupon.isPending -> editCoupon = coupon
+            coupon.isArchived -> showMessage("${coupon.name} is in your archive")
+            else -> openSheet(coupon)
+        }
+        onCouponOpened()
+    }
+    // A notification has done its job once its coupon was added or dismissed.
+    val context = LocalContext.current
+    var announcedIds by remember { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(loadedPending) {
+        val ids = loadedPending?.map { it.id }?.toSet() ?: return@LaunchedEffect
+        (announcedIds - ids).forEach { CouponNotifier.cancel(context, it) }
+        announcedIds = ids
     }
     // Release of a sheet drag at [offset] px with [velocity] px/s: dismiss, or spring back.
     fun settleSheet(offset: Float, velocity: Float) {
@@ -810,12 +837,15 @@ fun HomeScreen(
     }
 
     editCoupon?.let { coupon ->
+        // Its own form for each coupon, so one coupon's details are never saved to another.
+        key(coupon.id) {
         EditCouponDialog(
                 coupon = coupon,
                 categoryViewModel = categoriesViewModel,
                 couponViewModel = couponViewModel,
                 onDismiss = { editCoupon = null }
         )
+        }
     }
 }
 
@@ -864,7 +894,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onDone: 
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onDone() }),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search coupons" }
             )
         }
         if (query.isNotEmpty()) {

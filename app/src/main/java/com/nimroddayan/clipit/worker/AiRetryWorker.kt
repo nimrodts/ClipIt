@@ -31,12 +31,7 @@ class AiRetryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         return when (outcome) {
             is RetryOutcome.Updated -> {
-                val coupon = outcome.coupon
-                CouponNotifier.show(
-                        applicationContext,
-                        "Coupon updated by AI",
-                        CouponNotifier.storeAndSender(coupon.name, coupon.sourceSender)
-                )
+                CouponNotifier.show(applicationContext, outcome.coupon, wasRetried = true)
                 Result.success()
             }
             is RetryOutcome.StillFailing -> Result.retry()
