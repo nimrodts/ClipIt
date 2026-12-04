@@ -2,15 +2,17 @@
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nimroddayan.clipit.data.Spending
 import com.nimroddayan.clipit.data.UserPreferencesRepository
 import com.nimroddayan.clipit.data.db.AppDatabase
 import com.nimroddayan.clipit.data.model.CategorySpending
 import com.nimroddayan.clipit.data.model.MonthlySpending
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
+import java.time.YearMonth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -42,24 +44,15 @@ class DashboardViewModel(db: AppDatabase, userPreferencesRepository: UserPrefere
                         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 
         val spendingByMonth: StateFlow<List<MonthlySpending>> =
-                couponHistoryDao
-                        .getSpendingByMonth()
-                        .map { spendingData ->
-                                val calendar = Calendar.getInstance()
-                                val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
-                                val last6Months =
-                                        (0..5)
-                                                .map { i ->
-                                                        val cal = Calendar.getInstance()
-                                                        cal.add(Calendar.MONTH, -i)
-                                                        monthFormat.format(cal.time)
-                                                }
-                                                .reversed()
-
-                                last6Months.map { month ->
-                                        spendingData.find { it.month == month }
-                                                ?: MonthlySpending(month, 0.0)
+                combine(couponDao.getSpendable(), couponHistoryDao.getAll()) { coupons, history ->
+                                val spent = Spending.byMonth(coupons, history)
+                                val thisMonth = YearMonth.now()
+                                (5L downTo 0L).map { ago ->
+                                        val month = thisMonth.minusMonths(ago)
+                                        // A balance corrected upwards can outweigh a month's uses; the chart stops at zero.
+                                        MonthlySpending(month.toString(), (spent[month] ?: 0.0).coerceAtLeast(0.0))
                                 }
                         }
+                        .flowOn(Dispatchers.Default)
                         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 }

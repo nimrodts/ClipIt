@@ -127,8 +127,15 @@ class CouponViewModel(
         }
     }
 
-    fun update(coupon: Coupon) {
-        viewModelScope.launch { couponRepository.update(coupon) }
+    fun update(coupon: Coupon, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                couponRepository.update(coupon)
+                onSuccess()
+            } catch (e: DuplicateRedeemCodeException) {
+                _error.value = e.message
+            }
+        }
     }
 
     fun delete(coupon: Coupon) {

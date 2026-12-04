@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.Role
 import com.nimroddayan.clipit.data.model.realRedeemCode
 import com.nimroddayan.clipit.ui.theme.tabular
 import com.nimroddayan.clipit.util.formatMoney
+import com.nimroddayan.clipit.util.scanMatrix
+import com.nimroddayan.clipit.util.scanValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +72,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.MultiFormatWriter
 import com.nimroddayan.clipit.data.model.Category
 import com.nimroddayan.clipit.data.model.Coupon
 import com.nimroddayan.clipit.ui.motion.Motion
@@ -119,17 +120,14 @@ fun RedeemPass(
         }
     }
 
-    val sanitized = remember(value) { value.filter { it.isLetterOrDigit() || it in ":/._-?=&%#+" } }
+    val scanned = remember(value) { scanValue(value) }
     val qr by
-            produceState<Bitmap?>(null, sanitized) {
-                this.value = withContext(Dispatchers.Default) { encode(sanitized, BarcodeFormat.QR_CODE, 480, 480) }
+            produceState<ScanPicture>(ScanPicture.Drawing, scanned) {
+                this.value = withContext(Dispatchers.Default) { draw(scanned, BarcodeFormat.QR_CODE, 480, 480) }
             }
     val barcode by
-            produceState<Bitmap?>(null, sanitized) {
-                this.value =
-                        if (!isLink && sanitized.length <= 40)
-                                withContext(Dispatchers.Default) { encode(sanitized, BarcodeFormat.CODE_128, 720, 160) }
-                        else null
+            produceState<ScanPicture>(if (isLink) ScanPicture.Impossible else ScanPicture.Drawing, scanned) {
+                if (!isLink) this.value = withContext(Dispatchers.Default) { draw(scanned, BarcodeFormat.CODE_128, 720, 160) }
             }
 
     val progress = remember { Animatable(0f) }
@@ -214,9 +212,7 @@ fun RedeemPass(
                     }
                 }
                 ScanImage(qr, contentDescription = "QR code", modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f))
-                if (barcode != null || (!isLink && sanitized.length <= 40)) {
-                    ScanImage(barcode, contentDescription = "Barcode", modifier = Modifier.fillMaxWidth().height(64.dp), scale = ContentScale.FillBounds)
-                }
+                ScanImage(barcode, contentDescription = "Barcode", modifier = Modifier.fillMaxWidth().height(64.dp), scale = ContentScale.FillBounds)
                 Text(
                         if (isLink) value.removePrefix("https://").removePrefix("http://") else value,
                         fontFamily = FontFamily.Monospace,
@@ -315,30 +311,32 @@ private fun PassPrimaryButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun ScanImage(
-        bitmap: Bitmap?,
+        picture: ScanPicture,
         contentDescription: String,
         modifier: Modifier,
         scale: ContentScale = ContentScale.Fit,
 ) {
-    if (bitmap == null) {
-        Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.extendedColors.passFill))
-    } else {
-        val image = remember(bitmap) { bitmap.asImageBitmap() }
-        Image(image, contentDescription = contentDescription, modifier = modifier, contentScale = scale)
+    when (picture) {
+        ScanPicture.Drawing -> Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.extendedColors.passFill))
+        is ScanPicture.Drawn -> {
+            val image = remember(picture) { picture.bitmap.asImageBitmap() }
+            Image(image, contentDescription = contentDescription, modifier = modifier, contentScale = scale)
+        }
+        ScanPicture.Impossible -> {}
     }
 }
 
-private fun encode(content: String, format: BarcodeFormat, width: Int, height: Int): Bitmap? =
-        try {
-            val matrix = MultiFormatWriter().encode(content, format, width, height)
-            val pixels = IntArray(width * height)
-            for (y in 0 until height) {
-                val row = y * width
-                for (x in 0 until width) {
-                    pixels[row + x] = if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE
-                }
-            }
-            Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        } catch (e: Exception) {
-            null
-        }
+/** Being drawn, ready, or not possible for this code, in which case it takes no space. */
+private sealed interface ScanPicture {
+    data object Drawing : ScanPicture
+
+    data class Drawn(val bitmap: Bitmap) : ScanPicture
+
+    data object Impossible : ScanPicture
+}
+
+private fun draw(content: String, format: BarcodeFormat, width: Int, height: Int): ScanPicture {
+    val matrix = scanMatrix(content, format, width, height) ?: return ScanPicture.Impossible
+    val pixels = IntArray(width * height) { if (matrix[it % width, it / width]) AndroidColor.BLACK else AndroidColor.WHITE }
+    return ScanPicture.Drawn(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888))
+}

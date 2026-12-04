@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Coupons can be added by hand, so a device without SMS can still use the app. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <application
         android:name=".CouponApplication"
         android:allowBackup="true"

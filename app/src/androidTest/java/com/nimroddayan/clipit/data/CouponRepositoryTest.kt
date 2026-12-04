@@ -279,16 +279,37 @@ class CouponRepositoryTest {
     }
 
     @Test
-    fun update_doesNotCountALowerValueAsSpending() = runTest {
+    fun update_writesOneEntryForALowerBalance() = runTest {
         repository.insert(createTestCoupon(currentValue = 100.0))
         val insertedCoupon = couponDao.getAll().first().first()
 
         repository.update(insertedCoupon.copy(currentValue = 60.0))
 
         val history = couponHistoryDao.getHistoryForCoupon(insertedCoupon.id).first()
-        assertTrue(history.none { it.action == "Coupon Used" })
-        assertEquals(0.0, couponDao.getTotalSpent().first(), 0.001)
+        assertEquals(listOf("Coupon Created", "Coupon Edited"), history.map { it.action }.sorted())
         assertEquals(60.0, couponDao.getCouponById(insertedCoupon.id)!!.currentValue, 0.001)
+    }
+
+    @Test
+    fun update_refusesACodeAnotherCouponHas() = runTest {
+        repository.insert(createTestCoupon(name = "First", redeemCode = "SAME"))
+        val second = repository.insert(createTestCoupon(name = "Second", redeemCode = "OTHER"))
+
+        val result = runCatching { repository.update(couponDao.getCouponById(second)!!.copy(redeemCode = "SAME")) }
+
+        assertTrue(result.exceptionOrNull() is DuplicateRedeemCodeException)
+        assertEquals("OTHER", couponDao.getCouponById(second)!!.redeemCode)
+        assertEquals(1, couponHistoryDao.getHistoryForCoupon(second).first().size)
+    }
+
+    @Test
+    fun update_allowsOtherChangesToACouponThatAlreadySharesItsCode() = runTest {
+        couponDao.insertAll(createTestCoupon(name = "First", redeemCode = "SAME"), createTestCoupon(name = "Second", redeemCode = "SAME"))
+        val second = couponDao.getAll().first().first { it.name == "Second" }
+
+        repository.update(second.copy(name = "Renamed"))
+
+        assertEquals("Renamed", couponDao.getCouponById(second.id)!!.name)
     }
 
     @Test
@@ -309,18 +330,6 @@ class CouponRepositoryTest {
         repository.approveCoupon(pending)
 
         assertEquals(listOf("Coupon Created"), couponHistoryDao.getHistoryForCoupon(pending.id).first().map { it.action })
-    }
-
-    @Test
-    fun spending_comesFromUsesInEveryTotal() = runTest {
-        repository.insert(createTestCoupon(currentValue = 100.0))
-        val coupon = couponDao.getAll().first().single()
-        repository.use(coupon, 30.0)
-        repository.update(couponDao.getCouponById(coupon.id)!!.copy(currentValue = 50.0))
-
-        assertEquals(30.0, couponDao.getTotalSpent().first(), 0.001)
-        assertEquals(30.0, couponDao.getSpendingByCategory().first().sumOf { it.totalSpent }, 0.001)
-        assertEquals(30.0, couponHistoryDao.getSpendingByMonth().first().sumOf { it.totalSpent }, 0.001)
     }
 
     // ========== Restore (snackbar Undo) Tests ==========

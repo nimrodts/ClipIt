@@ -57,9 +57,16 @@ class CouponRepository(
 
     suspend fun update(coupon: Coupon) {
         val oldCoupon = couponDao.getCouponById(coupon.id)
+        // Only a changed code is checked, so a coupon that already shares one can still be edited.
+        coupon.redeemCode?.takeIf { it.isNotBlank() && it != oldCoupon?.redeemCode }?.let {
+            val owner = couponDao.getCouponByRedeemCode(it)
+            if (owner != null && owner.id != coupon.id) {
+                throw DuplicateRedeemCodeException("A coupon with this redeem code already exists.")
+            }
+        }
         if (oldCoupon != null) {
             val changeSummary = generateChangeSummary(oldCoupon, coupon)
-            // An edit is a correction. Money spent is recorded only by [use].
+            // One entry, whatever changed. Spending works out whether an edit recorded money spent.
             if (changeSummary != HistoryAction.NO_CHANGES) {
                 couponHistoryDao.insert(
                         CouponHistory(
