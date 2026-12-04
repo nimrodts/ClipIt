@@ -93,10 +93,7 @@ object HistoryUndo {
                 )
         // The balance moves by the amount the edit moved it, so later uses still count.
         val delta =
-                BalanceChange.find(entry.changeSummary)?.let { match ->
-                    val (from, to) = match.destructured
-                    (from.toDoubleOrNull() ?: return null) - (to.toDoubleOrNull() ?: return null)
-                } ?: 0.0
+                balanceChange(entry)?.let { (from, to) -> from - to } ?: 0.0
         val result = bringBackIfEmptied(entry, current, withBalance(fields, fields.currentValue + delta), ordered)
         return if (pair == null) result else result.copy(undoneEntries = result.undoneEntries + pair)
     }
@@ -118,14 +115,22 @@ object HistoryUndo {
     private fun withBalance(coupon: Coupon, balance: Double): Coupon =
             coupon.copy(currentValue = (Math.round(balance * 100) / 100.0).coerceIn(0.0, maxOf(0.0, coupon.initialValue)))
 
-    private fun isPair(edit: CouponHistory, use: CouponHistory): Boolean =
+    /** The balance before and after an edit, or null if it didn't change. */
+    internal fun balanceChange(edit: CouponHistory): Pair<Double, Double>? {
+        val (from, to) = BalanceChange.find(edit.changeSummary)?.destructured ?: return null
+        return Pair(from.toDoubleOrNull() ?: return null, to.toDoubleOrNull() ?: return null)
+    }
+
+    /** Whether [use] was written by the same save as [edit]. */
+    internal fun isPair(edit: CouponHistory, use: CouponHistory): Boolean =
             use.id == edit.id + 1 &&
                     use.couponState != null &&
                     use.couponState == edit.couponState &&
                     abs(use.timestamp - edit.timestamp) <= PAIR_WINDOW_MILLIS &&
                     BalanceChange.containsMatchIn(edit.changeSummary)
 
-    private fun decode(entry: CouponHistory): Coupon? =
+    /** The coupon as it was just before [entry]. */
+    internal fun decode(entry: CouponHistory): Coupon? =
             entry.couponState?.let { state -> runCatching { StateJson.decodeFromString<Coupon>(state) }.getOrNull() }
 
     private val StateJson = Json { ignoreUnknownKeys = true }

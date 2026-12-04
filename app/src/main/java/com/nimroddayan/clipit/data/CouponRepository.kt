@@ -66,7 +66,7 @@ class CouponRepository(
         }
         if (oldCoupon != null) {
             val changeSummary = generateChangeSummary(oldCoupon, coupon)
-            // An edit is a correction. Money spent is recorded only by [use].
+            // One entry, whatever changed. Spending works out whether an edit recorded money spent.
             if (changeSummary != HistoryAction.NO_CHANGES) {
                 couponHistoryDao.insert(
                         CouponHistory(
