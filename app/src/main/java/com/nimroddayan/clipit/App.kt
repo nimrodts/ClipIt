@@ -104,7 +104,12 @@ sealed class Screen(val route: String, val icon: ImageVector, val title: String)
 }
 
 @Composable
-fun App(app: CouponApplication, startDestination: String? = null) {
+fun App(
+        app: CouponApplication,
+        startDestination: String? = null,
+        couponToOpen: Long? = null,
+        onCouponOpened: () -> Unit = {},
+) {
         val context = LocalContext.current
         val themeViewModel: com.nimroddayan.clipit.ui.viewmodel.ThemeViewModel =
                 viewModel(
@@ -150,6 +155,11 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                         }
                 }
 
+                // A notification's coupon opens on Home, whichever screen was showing.
+                LaunchedEffect(couponToOpen) {
+                        if (couponToOpen != null) navController.popBackStack("main", inclusive = false)
+                }
+
                 NavHost(navController = navController, startDestination = "main") {
                         composable(
                                 "main",
@@ -160,6 +170,8 @@ fun App(app: CouponApplication, startDestination: String? = null) {
                                         app = app,
                                         viewModelFactory = viewModelFactory,
                                         userPreferencesRepository = userPreferencesRepository,
+                                        couponToOpen = couponToOpen,
+                                        onCouponOpened = onCouponOpened,
                                         isDarkTheme = isDarkTheme,
                                         onThemeChange = { themeViewModel.setTheme(it) },
                                         onManageCategories = {
@@ -309,6 +321,8 @@ fun MainScaffold(
         app: CouponApplication,
         viewModelFactory: ViewModelFactory,
         userPreferencesRepository: com.nimroddayan.clipit.data.UserPreferencesRepository,
+        couponToOpen: Long?,
+        onCouponOpened: () -> Unit,
         isDarkTheme: Boolean,
         onThemeChange: (Boolean) -> Unit,
         onManageCategories: () -> Unit,
@@ -335,6 +349,7 @@ fun MainScaffold(
 
         val tabs = listOf(Screen.Home, Screen.Dashboard, Screen.Settings)
         var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(couponToOpen) { if (couponToOpen != null) selectedTab = 0 }
         val stateHolder = rememberSaveableStateHolder()
         val tabBarHeight =
                 TabBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -353,7 +368,9 @@ fun MainScaffold(
                                                         onAddCoupon = { showAddCouponDialog = true },
                                                         onNavigateToHistory = onNavigateToHistory,
                                                         bottomPadding = tabBarHeight,
-                                                        onSheetOpenChange = { sheetOpen = it }
+                                                        onSheetOpenChange = { sheetOpen = it },
+                                                        couponToOpen = couponToOpen,
+                                                        onCouponOpened = onCouponOpened
                                                 )
                                         Screen.Dashboard ->
                                                 DashboardScreen(

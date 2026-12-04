@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CouponViewModel(
         private val couponRepository: CouponRepository,
@@ -79,6 +81,9 @@ class CouponViewModel(
                     }
                     .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val pendingCoupons = couponRepository.pendingCoupons
+
+    /** Returns on the main thread, so the caller can go straight on to the screen. */
+    suspend fun find(couponId: Long): Coupon? = withContext(Dispatchers.Main.immediate) { couponRepository.getCouponById(couponId) }
 
     fun approve(coupon: Coupon) {
         viewModelScope.launch { couponRepository.approveCoupon(coupon) }

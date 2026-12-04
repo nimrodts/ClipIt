@@ -9,7 +9,6 @@ import com.nimroddayan.clipit.data.ai.AiStatus
 import com.nimroddayan.clipit.data.ai.CouponParser
 import com.nimroddayan.clipit.data.TrustedSenders
 import com.nimroddayan.clipit.data.ai.PendingCouponBuilder
-import com.nimroddayan.clipit.data.model.needsDetails
 import kotlinx.coroutines.flow.first
 
 class CouponExtractionWorker(context: Context, params: WorkerParameters) :
@@ -63,31 +62,8 @@ class CouponExtractionWorker(context: Context, params: WorkerParameters) :
 
             val repository = (context as CouponApplication).couponRepository
             val couponId = repository.insert(coupon)
-            val from = CouponNotifier.storeAndSender(parsedCoupon.storeName, sender)
-
-            when {
-                coupon.aiStatus == AiStatus.FAILED_RETRYING -> {
-                    AiRetryWorker.schedule(context, couponId)
-                    CouponNotifier.show(
-                            context,
-                            "Coupon saved — AI unavailable",
-                            "From $sender. Will retry automatically."
-                    )
-                }
-                coupon.aiStatus == AiStatus.FAILED ->
-                        CouponNotifier.show(
-                                context,
-                                "Coupon saved — AI failed",
-                                "From $sender. Open ClipIt to retry or fill it in."
-                        )
-                coupon.needsDetails ->
-                        CouponNotifier.show(
-                                context,
-                                "Coupon needs details",
-                                "From $sender. Some details weren’t in the message."
-                        )
-                else -> CouponNotifier.show(context, "New Coupon Found", "Pending review: $from")
-            }
+            if (coupon.aiStatus == AiStatus.FAILED_RETRYING) AiRetryWorker.schedule(context, couponId)
+            CouponNotifier.show(context, coupon.copy(id = couponId))
 
             return Result.success()
         } catch (e: com.nimroddayan.clipit.data.DuplicateRedeemCodeException) {
